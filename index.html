@@ -497,13 +497,12 @@
     }
 
     // --- OSINT ICON GENERATOR (SVG) ---
-        function createIconUrl(pathData, bgColor) {
+    // The glyph alone, drawn in the entity's own color: no disc behind it,
+    // so a node reads as an icon rather than a colored dot.
+        function createIconUrl(pathData, color) {
             const svg = `
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" width="128" height="128">
-                <circle cx="24" cy="24" r="24" fill="${bgColor}" />
-                <g transform="translate(12, 12)">
-                    <path fill="#FFFFFF" d="${pathData}"/>
-                </g>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="128" height="128">
+                <path fill="${color}" d="${pathData}"/>
             </svg>`;
             return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace(/\n/g, '').replace(/\s+/g, ' '));
         }
@@ -653,19 +652,19 @@
 
     // --- VECTOR CONFIGURATION ---
         const ENTITY_CONFIG = {
-            person:  { title: 'IDENTITY', color: '#0F172A', border: '#3B82F6', path: 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z' },
-            company: { title: 'COMPANY', color: '#78350F', border: '#F59E0B', path: 'M12 7V3H2v18h20V7H12zM6 19H4v-2h2v2zm0-4H4v-2h2v2zm0-4H4V9h2v2zm0-4H4V5h2v2zm4 12H8v-2h2v2zm0-4H8v-2h2v2zm0-4H8V9h2v2zm0-4H8V5h2v2zm10 12h-8v-2h2v-2h-2v-2h2v-2h-2V9h8v10zm-2-8h-2v2h2v-2zm0 4h-2v2h2v-2z' },
-            domain:  { title: 'DOMAIN', color: '#134E4A', border: '#2DD4BF', path: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z' },
-            netblock:{ title: 'NETBLOCK', color: '#701A75', border: '#E879F9', path: 'M17 16l-4-4V8.82C14.16 8.4 15 7.3 15 6c0-1.66-1.34-3-3-3S9 4.34 9 6c0 1.3.84 2.4 2 2.82V12l-4 4H3v5h5v-3.05l4-4.2 4 4.2V21h5v-5h-4z' },
-            server:  { title: 'SERVER', color: '#365314', border: '#A3E635', path: 'M2 20h20v-4H2v4zm2-3h2v2H4v-2zM2 4v4h20V4H2zm4 3H4V5h2v2zm-4 7h20v-4H2v4zm2-3h2v2H4v-2z' },
-            cert:    { title: 'CERTIFICATE', color: '#881337', border: '#FB7185', path: 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z' },
-            phone:   { title: 'PHONE', color: '#064E3B', border: '#10B981', path: 'M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z' },
-            email:   { title: 'E-MAIL', color: '#7C2D12', border: '#F97316', path: 'M20 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 4l-8 5-8-5V6l8 5 8-5v2z' },
-            address: { title: 'LOCATION', color: '#4C1D95', border: '#8B5CF6', path: 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z' },
-            id:      { title: 'USERNAME', color: '#831843', border: '#A1A1AA', path: 'M14 2H6c-1.11 0-2 .89-2 2v16c0 1.11.89 2 2 2h12c1.11 0 2-.89 2-2V8l-6-6zm-4 7c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm4 8H6v-1c0-2 4-3.1 6-3.1s6 1.1 6 3.1v1z' },
-            ip:      { title: 'IP', color: '#164E63', border: '#06B6D4', path: 'M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1zM7 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z' },
-            bank:    { title: 'FINANCE', color: '#18181B', border: '#A1A1AA', path: 'M20 4H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z' },
-            note:    { title: 'NOTE', color: '#27272A', border: '#E4E4E7', path: 'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zM16 18H8v-2h8v2zM16 14H8v-2h8v2zM13 9V3.5L18.5 9H13z' }
+            person:  { title: 'IDENTITY', color: '#3B82F6', path: 'M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h16v-2c0-2.66-5.33-4-8-4z' },
+            company: { title: 'COMPANY', color: '#D97706', path: 'M12 7V3H2v18h20V7H12zM6 19H4v-2h2v2zm0-4H4v-2h2v2zm0-4H4V9h2v2zm0-4H4V5h2v2zm4 12H8v-2h2v2zm0-4H8v-2h2v2zm0-4H8V9h2v2zm0-4H8V5h2v2zm10 12h-8v-2h2v-2h-2v-2h2v-2h-2V9h8v10zm-2-8h-2v2h2v-2zm0 4h-2v2h2v-2z' },
+            domain:  { title: 'DOMAIN', color: '#0D9488', path: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm-1 17.93c-3.95-.49-7-3.85-7-7.93 0-.62.08-1.21.21-1.79L9 15v1c0 1.1.9 2 2 2v1.93zm6.9-2.54c-.26-.81-1-1.39-1.9-1.39h-1v-3c0-.55-.45-1-1-1H8v-2h2c.55 0 1-.45 1-1V7h2c1.1 0 2-.9 2-2v-.41c2.93 1.19 5 4.06 5 7.41 0 2.08-.8 3.97-2.1 5.39z' },
+            netblock:{ title: 'NETBLOCK', color: '#D946EF', path: 'M17 16l-4-4V8.82C14.16 8.4 15 7.3 15 6c0-1.66-1.34-3-3-3S9 4.34 9 6c0 1.3.84 2.4 2 2.82V12l-4 4H3v5h5v-3.05l4-4.2 4 4.2V21h5v-5h-4z' },
+            server:  { title: 'SERVER', color: '#65A30D', path: 'M2 20h20v-4H2v4zm2-3h2v2H4v-2zM2 4v4h20V4H2zm4 3H4V5h2v2zm-4 7h20v-4H2v4zm2-3h2v2H4v-2z' },
+            cert:    { title: 'CERTIFICATE', color: '#F43F5E', path: 'M12 1L3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4zm-2 16l-4-4 1.41-1.41L10 14.17l6.59-6.59L18 9l-8 8z' },
+            phone:   { title: 'PHONE', color: '#059669', path: 'M17 1.01L7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z' },
+            email:   { title: 'E-MAIL', color: '#F97316', path: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10h5v-2h-5c-4.34 0-8-3.66-8-8s3.66-8 8-8 8 3.66 8 8v1.43c0 .79-.71 1.57-1.5 1.57s-1.5-.78-1.5-1.57V12c0-2.76-2.24-5-5-5s-5 2.24-5 5 2.24 5 5 5c1.38 0 2.64-.56 3.54-1.47.65.89 1.77 1.47 2.96 1.47 1.97 0 3.5-1.6 3.5-3.57V12c0-5.52-4.48-10-10-10zm0 13c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3z' },
+            address: { title: 'LOCATION', color: '#8B5CF6', path: 'M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z' },
+            id:      { title: 'USERNAME', color: '#EC4899', path: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z' },
+            ip:      { title: 'IP', color: '#0891B2', path: 'M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1zM7 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z' },
+            bank:    { title: 'FINANCE', color: '#64748B', path: 'M20 4H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z' },
+            note:    { title: 'NOTE', color: '#71717A', path: 'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zM16 18H8v-2h8v2zM16 14H8v-2h8v2zM13 9V3.5L18.5 9H13z' }
         };
 
         // --- VISUAL LINK TYPING ---
@@ -859,7 +858,8 @@
 
             // Restored nodes may carry a font color baked in under a
             // different theme; resync them to the theme active right now.
-            applyNodeFontTheme();
+            applyFontTheme();
+            refreshNodeIcons();
 
             // Take an initial "snapshot" right after startup
             setTimeout(saveSnapshot, 200);
@@ -932,7 +932,7 @@
 
             var dot = document.createElement('span');
             dot.className = 'filter-dot';
-            dot.style.background = config.border || config.color;
+            dot.style.background = config.color;
 
             row.appendChild(checkbox);
             row.appendChild(dot);
@@ -988,16 +988,43 @@
             : { color: '#F8FAFC', strokeWidth: 4, strokeColor: '#09090B' };
     }
 
-    function applyNodeFontTheme() {
+    // An edge label sits on a plate of the canvas color, so it stays readable
+    // over whatever it crosses in either theme.
+    function edgeFontTheme() {
+        return document.documentElement.classList.contains('light')
+            ? { size: 11, color: '#475569', background: '#F1F5F9', strokeWidth: 0, align: 'horizontal' }
+            : { size: 11, color: '#A1A1AA', background: '#18181B', strokeWidth: 0, align: 'horizontal' };
+    }
+
+    // Purely cosmetic, so it is kept out of undo history and autosave.
+    function applyFontTheme() {
         var theme = nodeFontTheme();
+        var edgeTheme = edgeFontTheme();
+        isHoverEffect = true;
         nodes.update(nodes.get().map(n => ({ id: n.id, font: Object.assign({}, n.font, theme) })));
+        edges.update(edges.get().filter(e => e.label).map(e => ({ id: e.id, font: edgeTheme })));
+        isHoverEffect = false;
+    }
+
+    // A graph saved before icons replaced the colored discs still carries the
+    // old round images, so redraw every node from its entity config on load.
+    function refreshNodeIcons() {
+        nodes.update(nodes.get().map(function(n) {
+            var config = ENTITY_CONFIG[n.details && n.details.TypeKey];
+            if (!config) return { id: n.id, shape: 'image' };
+            var tags = n.tags || [];
+            var color = tags.length > 0 ? tags[tags.length - 1].color : config.color;
+            var update = { id: n.id, shape: 'image', color: Object.assign({}, n.color, { border: color }) };
+            if (String(n.image).startsWith('data:')) update.image = createIconUrl(config.path, color);
+            return update;
+        }));
     }
 
     function toggleTheme() {
         var isLight = document.documentElement.classList.toggle('light');
         localStorage.setItem('GraphOSINT_Theme', isLight ? 'light' : 'dark');
         document.getElementById('btn-theme').innerHTML = isLight ? '<i class="ph ph-moon"></i>' : '<i class="ph ph-sun"></i>';
-        applyNodeFontTheme();
+        applyFontTheme();
         scheduleMinimapDraw();
     }
 
@@ -1251,15 +1278,57 @@
         network.moveTo({ position: { x: world.x, y: world.y }, animation: { duration: 300 } });
     }
 
-    // --- MODAL LOGIC (Platform field appearance) ---
-    document.getElementById('nodeType').addEventListener('change', function(e) {
+    // --- ENTITY TYPE DETECTION ---
+    // What a value looks like usually says what it is, so the classification
+    // follows along as it is typed. Order matters: the narrow patterns are
+    // tried first, since an IP also looks like a phone number once the
+    // separators are stripped, and an email also contains a domain.
+    const VALUE_PATTERNS = [
+        { type: 'email', test: v => /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(v) },
+        { type: 'cert', test: v => /^(cn|ou|o)\s*=/i.test(v) },
+        { type: 'netblock', test: v => /^(\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/.test(v) || /\bAS\d{3,}\b/i.test(v) },
+        { type: 'ip', test: v => isIPv4(v) || /^[0-9a-f]{0,4}(:[0-9a-f]{0,4}){2,7}$/i.test(v) },
+        { type: 'bank', test: v => /^[a-z]{2}\d{2}[\sa-z0-9]{10,}$/i.test(v) },
+        { type: 'phone', test: v => /^\+?\d[\d\s.()-]{6,}$/.test(v) && v.replace(/\D/g, '').length >= 8 },
+        { type: 'id', test: v => /^@[a-z0-9._-]{2,}$/i.test(v) },
+        { type: 'address', test: v => /\d+[,\s]+(rue|avenue|av|bd|boulevard|impasse|chemin|place|quai|all[ée]e|route|street|road|lane|drive)\b/i.test(v) },
+        { type: 'server', test: v => /^(www|mail|mx|ns\d*|vpn|smtp|srv|host|web)[0-9-]*\.([a-z0-9-]+\.)+[a-z]{2,}$/i.test(v) },
+        { type: 'domain', test: v => /^(https?:\/\/)?([a-z0-9-]+\.)+[a-z]{2,}\/?$/i.test(v) }
+    ];
+
+    function isIPv4(value) {
+        var parts = value.split('.');
+        return parts.length === 4 && parts.every(p => /^\d{1,3}$/.test(p) && Number(p) <= 255);
+    }
+
+    function detectEntityType(value) {
+        var trimmed = String(value || '').trim();
+        if (!trimmed) return null;
+        var match = VALUE_PATTERNS.find(p => p.test(trimmed));
+        return match ? match.type : null;
+    }
+
+    // --- MODAL LOGIC ---
+    var typeChosenByHand = false;
+
+    function syncPlatformField() {
         const platGroup = document.getElementById('platform-group');
-        if (e.target.value === 'id') {
-            platGroup.style.display = 'block';
-        } else {
-            platGroup.style.display = 'none';
-            document.getElementById('nodePlatform').value = ''; // Clear if changed mind
-        }
+        const isUsername = document.getElementById('nodeType').value === 'id';
+        platGroup.style.display = isUsername ? 'block' : 'none';
+        if (!isUsername) document.getElementById('nodePlatform').value = '';
+    }
+
+    document.getElementById('nodeType').addEventListener('change', function() {
+        typeChosenByHand = true;
+        syncPlatformField();
+    });
+
+    document.getElementById('nodeValue').addEventListener('input', function(e) {
+        if (typeChosenByHand) return;
+        var detected = detectEntityType(e.target.value);
+        if (!detected || detected === document.getElementById('nodeType').value) return;
+        document.getElementById('nodeType').value = detected;
+        syncPlatformField();
     });
     // --- CONTEXT MENU ACTIONS ---
     function startLinking() {
@@ -1279,9 +1348,8 @@
         editingNodeId = null;
         document.getElementById('nodeType').value = 'person';
         document.getElementById('nodeValue').value = '';
-        document.getElementById('nodePlatform').value = '';
-        document.getElementById('nodeLink').value = '';
-        document.getElementById('platform-group').style.display = 'none';
+        typeChosenByHand = false;
+        syncPlatformField();
         document.getElementById('nodeModal').style.display = 'flex';
         document.getElementById('nodeValue').focus();
     }
@@ -1300,7 +1368,7 @@
                 id: edgeId,
                 label: upperLabel,
                 color: { color: colorForEdgeLabel(upperLabel), highlight: '#FFFFFF' },
-                font: { size: 11, color: '#A1A1AA', background: '#18181B', strokeWidth: 0, align: 'horizontal' }
+                font: edgeFontTheme()
             });
             showToast("Link labeled.", "success");
         }
@@ -1379,12 +1447,9 @@
         var type = node.details.TypeKey || 'note';
         document.getElementById('nodeType').value = type;
         document.getElementById('nodeValue').value = node.details["Raw Data"] || '';
-        document.getElementById('nodePlatform').value = node.details["Platform"] || '';
-        document.getElementById('nodeLink').value = node.details["Link"] || '';
-
-        const platGroup = document.getElementById('platform-group');
-        platGroup.style.display = (type === 'id') ? 'block' : 'none';
-
+        // The entity already has a type: detection must not override it.
+        typeChosenByHand = true;
+        syncPlatformField();
         document.getElementById('nodeModal').style.display = 'flex';
         document.getElementById('nodeValue').focus();
     }
@@ -1456,12 +1521,12 @@
         }
 
         var nodeData = {
-            shape: 'circularImage',
+            shape: 'image',
             image: imgUrl,
             size: 24,
             label: value,
             color: {
-                border: config.border || config.color,
+                border: config.color,
                 highlight: { border: '#FFFFFF' }
             },
             borderWidth: 2,
@@ -1625,24 +1690,31 @@
             container.appendChild(addRow);
         }
 
+        // A tagged entity takes its newest tag's color, so the tag is visible
+        // on the graph and not only in this panel. Favicon icons are left as
+        // they are: there is no glyph to recolor.
+        function applyTagColor(nodeId, tags) {
+            var node = nodes.get(nodeId);
+            var config = ENTITY_CONFIG[node.details && node.details.TypeKey];
+            var color = tags.length > 0
+                ? tags[tags.length - 1].color
+                : (config ? config.color : (node.color && node.color.border));
+            var update = { id: nodeId, tags: tags, color: Object.assign({}, node.color, { border: color }) };
+            if (config && String(node.image).startsWith('data:')) update.image = createIconUrl(config.path, color);
+            nodes.update(update);
+            openSidebar(nodes.get(nodeId));
+        }
+
         function addTagToNode(nodeId, text, color) {
             var node = nodes.get(nodeId);
             if (!node) return;
-            var tags = (node.tags || []).slice();
-            tags.push({ id: generateSafeUUID(), text: text, color: color });
-            nodes.update({ id: nodeId, tags: tags, color: Object.assign({}, node.color, { border: color }) });
-            openSidebar(nodes.get(nodeId));
+            applyTagColor(nodeId, (node.tags || []).concat([{ id: generateSafeUUID(), text: text, color: color }]));
         }
 
         function removeTagFromNode(nodeId, tagId) {
             var node = nodes.get(nodeId);
             if (!node) return;
-            var tags = (node.tags || []).filter(t => t.id !== tagId);
-            var config = ENTITY_CONFIG[node.details && node.details.TypeKey];
-            var fallbackBorder = config ? (config.border || config.color) : (node.color && node.color.border);
-            var borderColor = tags.length > 0 ? tags[tags.length - 1].color : fallbackBorder;
-            nodes.update({ id: nodeId, tags: tags, color: Object.assign({}, node.color, { border: borderColor }) });
-            openSidebar(nodes.get(nodeId));
+            applyTagColor(nodeId, (node.tags || []).filter(t => t.id !== tagId));
         }
 
         // --- PHOTOS ---
@@ -2002,11 +2074,7 @@
             var p = positions[n.id];
             if (!p) return;
             var r = (n.size || 24);
-            var border = (n.color && n.color.border) || '#3B82F6';
-            var clipId = 'clip-' + String(n.id).replace(/[^a-zA-Z0-9]/g, '');
-            parts.push(`<clipPath id="${clipId}"><circle cx="${p.x}" cy="${p.y}" r="${r}"/></clipPath>`);
-            parts.push(`<circle cx="${p.x}" cy="${p.y}" r="${r + 2}" fill="${bgColor}" stroke="${escapeHTML(border)}" stroke-width="2"/>`);
-            if (n.image) parts.push(`<image href="${escapeHTML(n.image)}" x="${p.x - r}" y="${p.y - r}" width="${r * 2}" height="${r * 2}" clip-path="url(#${clipId})"/>`);
+            if (n.image) parts.push(`<image href="${escapeHTML(n.image)}" x="${p.x - r}" y="${p.y - r}" width="${r * 2}" height="${r * 2}"/>`);
             parts.push(`<text x="${p.x}" y="${p.y + r + 18}" text-anchor="middle" font-size="13" font-family="monospace" fill="${textColor}">${escapeHTML(n.label || '')}</text>`);
         });
 
@@ -2144,6 +2212,7 @@
 
         nodes.add(safeNodes);
         edges.add(safeEdges);
+        refreshNodeIcons();
         showToast("Database loaded.", "success");
     }
 
@@ -2205,8 +2274,11 @@
             if (idByKey[key]) return;
 
             var rawType = String(raw.type || '').toLowerCase();
-            var type = rawType === 'target' ? targetType : (CASE_TYPE_MAP[rawType] || 'note');
-            var nodeData = buildNodeData(type, String(raw.label || raw.key || raw.id), '');
+            var label = String(raw.label || raw.key || raw.id);
+            var type = rawType === 'target'
+                ? targetType
+                : (CASE_TYPE_MAP[rawType] || detectEntityType(label) || 'note');
+            var nodeData = buildNodeData(type, label, '');
 
             if (raw.value) nodeData.details["Value"] = String(raw.value);
             if (raw.source) nodeData.details["Source"] = String(raw.source);
@@ -2244,7 +2316,7 @@
                 to: idByKey[toKey],
                 label: label,
                 color: { color: colorForEdgeLabel(label), highlight: '#FFFFFF' },
-                font: { size: 11, color: '#A1A1AA', background: '#18181B', strokeWidth: 0, align: 'horizontal' }
+                font: edgeFontTheme()
             });
             referenced[toKey] = true;
         }
@@ -2330,11 +2402,19 @@
 
             lines.forEach(function(line, index) {
                 var fields = parseCSVLine(line);
-                var type = (fields[0] || '').trim().toLowerCase();
-                var value = (fields[1] || '').trim();
-                var platform = (fields[2] || '').trim();
+                var type, value, platform = '';
+
+                if (fields.length === 1) {
+                    // A plain list with no type column: go by what it looks like
+                    value = fields[0].trim();
+                    type = detectEntityType(value) || 'note';
+                } else {
+                    type = (fields[0] || '').trim().toLowerCase();
+                    value = (fields[1] || '').trim();
+                    platform = (fields[2] || '').trim();
+                    if (!ENTITY_CONFIG[type]) type = detectEntityType(value) || 'note';
+                }
                 if (!value) return;
-                if (!ENTITY_CONFIG[type]) type = 'note';
 
                 var nodeData = buildNodeData(type, value, platform);
                 nodeData.id = generateSafeUUID();
@@ -2391,7 +2471,7 @@
 
         Object.keys(counts).sort((a, b) => counts[b] - counts[a]).forEach(function(type) {
             var config = ENTITY_CONFIG[type] || ENTITY_CONFIG.note;
-            html += `<div class="stat-breakdown-row"><span><span class="stat-dot" style="background:${config.border || config.color}"></span>${escapeHTML(config.title)}</span><span>${counts[type]}</span></div>`;
+            html += `<div class="stat-breakdown-row"><span><span class="stat-dot" style="background:${config.color}"></span>${escapeHTML(config.title)}</span><span>${counts[type]}</span></div>`;
         });
 
         document.getElementById('statsContent').innerHTML = html;
