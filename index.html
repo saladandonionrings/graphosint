@@ -916,6 +916,9 @@
             applyFontTheme();
             refreshNodeIcons();
 
+            // A restored session may hold nodes the solver never pinned.
+            settleLayoutSoon();
+
             // Take an initial "snapshot" right after startup
             setTimeout(saveSnapshot, 200);
 
@@ -926,6 +929,7 @@
                 autoSaveGraph();
                 scheduleMinimapDraw();
                 applyGraphSpacing();
+                settleLayoutSoon();
             }
 
             nodes.on('*', handleGraphMutation);
@@ -1237,6 +1241,7 @@
             var pos = positions[n.id] || { x: 0, y: 0 };
             return { id: n.id, x: Math.round(pos.x), y: Math.round(pos.y), physics: false };
         }));
+        network.stopSimulation();
 
         // vis applies dataset changes on its next redraw, so fitting right
         // away would frame the positions the nodes just left.
@@ -1244,6 +1249,34 @@
             network.fit({ animation: { duration: 600 } });
         });
         network.redraw();
+    }
+
+    // The force solver does not reliably converge on its own, so the graph
+    // would drift for as long as it is open and appear to react to the mere
+    // presence of the cursor. It is given a short window to settle after
+    // content changes, then every node is pinned where it landed. Only
+    // adding or rearranging content starts it again; hovering never does.
+    var LAYOUT_SETTLE_DELAY = 2200;
+    var settleTimer = null;
+
+    function settleLayoutSoon() {
+        clearTimeout(settleTimer);
+        settleTimer = setTimeout(freezeLayout, LAYOUT_SETTLE_DELAY);
+    }
+
+    function freezeLayout() {
+        if (!network || nodes.length === 0) return;
+        var positions = network.getPositions();
+        var pinned = nodes.get()
+            .filter(n => positions[n.id])
+            .map(n => ({ id: n.id, x: Math.round(positions[n.id].x), y: Math.round(positions[n.id].y), physics: false }));
+
+        // Pinning is not a content change: keep it out of undo and autosave,
+        // and out of the mutation handler that would schedule another pass.
+        isHoverEffect = true;
+        nodes.update(pinned);
+        isHoverEffect = false;
+        network.stopSimulation();
     }
 
     function autoArrange() {
