@@ -22,6 +22,12 @@ Each entity type has its own icon and color: a house for an address,
 an at sign for an email, a phone, a profile for a username, a globe
 for a domain, and so on. A tagged entity takes its newest tag's color.
 
+A classification can carry more than one value: an identity has a date
+of birth, a physical address has a second line, postal code, city and
+country, a username has its platform. Emails, phones and addresses are
+marked as currently in use or former, and only the former ones are
+recorded as such.
+
 Typing a value picks the type on its own: `+33 6 ...` is a phone,
 `a@b.com` an email, `192.0.2.0/24` a netblock, `example.com` a domain,
 `CN=...` a certificate. Choosing a type by hand turns the detection
