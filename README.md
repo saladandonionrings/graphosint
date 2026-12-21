@@ -18,6 +18,16 @@ tags, photo attachments, filter by entity type, directed links,
 neighbor highlight on hover, minimap, light/dark theme, graph stats,
 CSV/JSON import, PNG/SVG export, CSV asset inventory export.
 
+Each entity type has its own icon and color: a house for an address,
+an at sign for an email, a phone, a profile for a username, a globe
+for a domain, and so on. A tagged entity takes its newest tag's color.
+
+Typing a value picks the type on its own: `+33 6 ...` is a phone,
+`a@b.com` an email, `192.0.2.0/24` a netblock, `example.com` a domain,
+`CN=...` a certificate. Choosing a type by hand turns the detection
+off for that entity. The same detection fills in unknown or missing
+types on CSV and case imports.
+
 Imported cases are laid out as a radial tree around their target, with
 ring spacing derived from how many nodes sit on each ring, so a large
 case stays readable. The arrange button re-runs that layout on the
@@ -28,11 +38,12 @@ whole graph at any time.
 `Import JSON` takes a GraphOSINT export, or a foreign case export whose
 nodes are described by `key` / `type` / `label` / `notes` / `status`.
 Types are mapped onto the built-in ones (`employer` and `org` become
-companies, `cidr` and `asn` become netblocks, unknown types become
-notes), `status` becomes a colored tag, and links come from an `edges`
-array when present. Without one, reference fields such as
-`"domain": "example.com"` are followed and anything left unreferenced
-is attached to the case target.
+companies, `cidr` and `asn` become netblocks, an unknown type falls
+back to what the value looks like, then to a note), `status` becomes a
+colored tag, and links come from an `edges` array when present.
+Without one, reference fields such as `"domain": "example.com"` are
+followed and anything left unreferenced is attached to the case
+target.
 
 `examples/` holds two fictional fixtures covering both paths:
 `person-case.json` (identities, aliases, accounts, family, with an
