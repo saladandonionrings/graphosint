@@ -181,6 +181,10 @@
         .modal-box { background: var(--bg-panel); border: 1px solid var(--border); border-radius: 12px; padding: 24px; width: 450px; box-shadow: 0 25px 50px rgba(0,0,0,0.5); }
         .modal-title { margin: 0 0 24px 0; font-size: 1rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; display: flex; align-items: center; gap: 10px; color: var(--text-main); }
         .form-group { margin-bottom: 20px; }
+        .form-row { display: grid; grid-template-columns: 1fr 2fr; gap: 12px; }
+        .radio-row { display: flex; gap: 18px; flex-wrap: wrap; font-size: 0.8rem; color: var(--text-main); }
+        .radio-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+        .radio-row input { accent-color: var(--accent); cursor: pointer; }
         .form-label { display: block; font-size: 0.75rem; color: var(--text-muted); margin-bottom: 8px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;}
         .custom-select, .custom-input { width: 100%; background: var(--bg-canvas); border: 1px solid var(--border); color: var(--text-main); padding: 12px; border-radius: 6px; font-family: 'JetBrains Mono', monospace; font-size: 0.9rem; }
         .custom-input:focus, .custom-select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(59,130,246,0.2); }
@@ -458,8 +462,59 @@
             </div>
             </div>
             <div class="form-group">
-                <label class="form-label">Value</label>
+                <label class="form-label" id="valueLabel">Value</label>
                 <input type="text" class="custom-input" id="nodeValue" placeholder="ex: johndoe1" autocomplete="off">
+            </div>
+            <div id="person-group" style="display: none;">
+                <div class="form-group">
+                    <label class="form-label">Date of birth</label>
+                    <input type="text" class="custom-input" id="nodeDob" placeholder="ex: 14/03/1991, or 1991 if partial" autocomplete="off">
+                </div>
+            </div>
+            <div id="address-group" style="display: none;">
+                <div class="form-group">
+                    <label class="form-label">Address line 2</label>
+                    <input type="text" class="custom-input" id="nodeAddressLine2" placeholder="Building, floor, apartment..." autocomplete="off">
+                </div>
+                <div class="form-row">
+                    <div class="form-group">
+                        <label class="form-label">Postal code</label>
+                        <input type="text" class="custom-input" id="nodePostalCode" placeholder="ex: 69007" autocomplete="off">
+                    </div>
+                    <div class="form-group">
+                        <label class="form-label">City</label>
+                        <input type="text" class="custom-input" id="nodeCity" placeholder="ex: Lyon" autocomplete="off">
+                    </div>
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Country</label>
+                    <input type="text" class="custom-input" id="nodeCountry" placeholder="ex: France" autocomplete="off">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Usage</label>
+                    <div class="radio-row">
+                        <label><input type="radio" name="nodeUsageAddress" value="" checked> Currently in use</label>
+                        <label><input type="radio" name="nodeUsageAddress" value="Former (no longer in use)"> Former</label>
+                    </div>
+                </div>
+            </div>
+            <div id="email-group" style="display: none;">
+                <div class="form-group">
+                    <label class="form-label">Usage</label>
+                    <div class="radio-row">
+                        <label><input type="radio" name="nodeUsageEmail" value="" checked> Currently in use</label>
+                        <label><input type="radio" name="nodeUsageEmail" value="Former (no longer assigned)"> Former</label>
+                    </div>
+                </div>
+            </div>
+            <div id="phone-group" style="display: none;">
+                <div class="form-group">
+                    <label class="form-label">Usage</label>
+                    <div class="radio-row">
+                        <label><input type="radio" name="nodeUsagePhone" value="" checked> Currently in use</label>
+                        <label><input type="radio" name="nodeUsagePhone" value="Former (no longer assigned)"> Former</label>
+                    </div>
+                </div>
             </div>
             <div class="form-group">
                 <label class="form-label">Source link (optional)</label>
@@ -1311,16 +1366,78 @@
     // --- MODAL LOGIC ---
     var typeChosenByHand = false;
 
-    function syncPlatformField() {
-        const platGroup = document.getElementById('platform-group');
-        const isUsername = document.getElementById('nodeType').value === 'id';
-        platGroup.style.display = isUsername ? 'block' : 'none';
-        if (!isUsername) document.getElementById('nodePlatform').value = '';
+    // Some classifications carry more than one value: an identity has a date
+    // of birth, a postal address has four lines, a username belongs to a
+    // platform. Each one shows its own group of fields, and every field maps
+    // to the detail key it is stored under.
+    const TYPE_EXTRA_FIELDS = {
+        person:  { group: 'person-group', fields: { nodeDob: 'Date of Birth' } },
+        address: { group: 'address-group', fields: {
+            nodeAddressLine2: 'Address Line 2',
+            nodePostalCode: 'Postal Code',
+            nodeCity: 'City',
+            nodeCountry: 'Country',
+            nodeUsageAddress: 'Usage'
+        } },
+        email:   { group: 'email-group', fields: { nodeUsageEmail: 'Usage' } },
+        phone:   { group: 'phone-group', fields: { nodeUsagePhone: 'Usage' } },
+        id:      { group: 'platform-group', fields: { nodePlatform: 'Platform' } }
+    };
+
+    // A field is either an input addressed by id, or a radio group addressed
+    // by name. "Currently in use" is the empty value of its radio group, so
+    // only the former ones end up stored.
+    function readField(id) {
+        var input = document.getElementById(id);
+        if (input) return input.value.trim();
+        var checked = document.querySelector(`input[name="${id}"]:checked`);
+        return checked ? checked.value : '';
+    }
+
+    function writeField(id, value) {
+        var input = document.getElementById(id);
+        if (input) { input.value = value || ''; return; }
+        document.querySelectorAll(`input[name="${id}"]`).forEach(function(radio) {
+            radio.checked = value ? radio.value === value : radio.defaultChecked;
+        });
+    }
+
+    function syncTypeFields() {
+        var type = document.getElementById('nodeType').value;
+
+        Object.keys(TYPE_EXTRA_FIELDS).forEach(function(key) {
+            var spec = TYPE_EXTRA_FIELDS[key];
+            var active = key === type;
+            document.getElementById(spec.group).style.display = active ? 'block' : 'none';
+            if (!active) Object.keys(spec.fields).forEach(id => writeField(id, ''));
+        });
+
+        var isAddress = type === 'address';
+        document.getElementById('valueLabel').textContent = isAddress ? 'Street address' : 'Value';
+        document.getElementById('nodeValue').placeholder = isAddress ? 'ex: 12 rue des Lilas' : 'ex: johndoe1';
+    }
+
+    // The detail entries typed into the active classification's extra fields.
+    function readTypeFields(type) {
+        var spec = TYPE_EXTRA_FIELDS[type];
+        var details = {};
+        if (!spec) return details;
+        Object.keys(spec.fields).forEach(function(id) {
+            var value = readField(id);
+            if (value) details[spec.fields[id]] = value;
+        });
+        return details;
+    }
+
+    function fillTypeFields(type, details) {
+        var spec = TYPE_EXTRA_FIELDS[type];
+        if (!spec) return;
+        Object.keys(spec.fields).forEach(id => writeField(id, details && details[spec.fields[id]]));
     }
 
     document.getElementById('nodeType').addEventListener('change', function() {
         typeChosenByHand = true;
-        syncPlatformField();
+        syncTypeFields();
     });
 
     document.getElementById('nodeValue').addEventListener('input', function(e) {
@@ -1328,7 +1445,7 @@
         var detected = detectEntityType(e.target.value);
         if (!detected || detected === document.getElementById('nodeType').value) return;
         document.getElementById('nodeType').value = detected;
-        syncPlatformField();
+        syncTypeFields();
     });
     // --- CONTEXT MENU ACTIONS ---
     function startLinking() {
@@ -1348,8 +1465,9 @@
         editingNodeId = null;
         document.getElementById('nodeType').value = 'person';
         document.getElementById('nodeValue').value = '';
+        document.getElementById('nodeLink').value = '';
         typeChosenByHand = false;
-        syncPlatformField();
+        syncTypeFields();
         document.getElementById('nodeModal').style.display = 'flex';
         document.getElementById('nodeValue').focus();
     }
@@ -1447,9 +1565,11 @@
         var type = node.details.TypeKey || 'note';
         document.getElementById('nodeType').value = type;
         document.getElementById('nodeValue').value = node.details["Raw Data"] || '';
+        document.getElementById('nodeLink').value = node.details.Link || '';
         // The entity already has a type: detection must not override it.
         typeChosenByHand = true;
-        syncPlatformField();
+        syncTypeFields();
+        fillTypeFields(type, node.details);
         document.getElementById('nodeModal').style.display = 'flex';
         document.getElementById('nodeValue').focus();
     }
@@ -1510,7 +1630,7 @@
 
     // Shared by the modal form and CSV import: builds the vis-network node
     // fields for a given type/value/platform (everything but id, x, y, tags).
-    function buildNodeData(type, value, platform) {
+    function buildNodeData(type, value, platform, extraDetails) {
         var config = ENTITY_CONFIG[type] || ENTITY_CONFIG.note;
         var imgUrl;
 
@@ -1543,6 +1663,7 @@
         };
 
         if (platform) nodeData.details["Platform"] = platform;
+        if (extraDetails) Object.assign(nodeData.details, extraDetails);
         return nodeData;
     }
 
@@ -1556,7 +1677,7 @@
             if (!value) { showToast("Please enter a value.", "error"); return; }
 
             var center = rightClickPos ? rightClickPos : network.getViewPosition();
-            var nodeData = buildNodeData(type, value, platform);
+            var nodeData = buildNodeData(type, value, platform, readTypeFields(type));
             if (link) nodeData.details["Link"] = link;
 
             if (editingNodeId) {
