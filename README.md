@@ -16,7 +16,8 @@ Create entities and links, label links, search (including notes and
 tags), merge duplicate entities, undo/redo, local autosave, colored
 tags, photo attachments, filter by entity type, directed links,
 neighbor highlight on hover, minimap, light/dark theme, graph stats,
-CSV/JSON import, PNG/SVG export, CSV asset inventory export.
+CSV/JSON import, PNG/SVG export, CSV asset inventory export,
+self-contained HTML export.
 
 Each entity type has its own icon and color: a house for an address,
 an at sign for an email, a phone, a profile for a username, a globe
@@ -31,6 +32,21 @@ recorded as such. Any entity can hold several source links.
 An email also records the sites the address is registered on, each
 with the page it was found through, and a Google address gets a GAIA
 ID field whose Maps contributions page is linked from the panel.
+
+## Sharing a case
+
+Share HTML writes one file holding the app, the graph library and the
+case itself. Send it to someone who has neither: they open it in any
+browser, offline included, and get the graph, the entity panel,
+search, filters, grouping and the stats. It opens read-only, so it
+cannot write to their own saved case, and the editing controls are
+not in it. The data is in the file by design, which is the point of
+sending it; this is a viewer, not a lock.
+
+Discord caps attachments at 10 MB and the export warns past 9 MB, a
+limit only photos realistically reach. Discord does not preview an
+HTML attachment, so post the PNG export alongside it for a visible
+thumbnail.
 
 A username is entered once with every site it is on. Each site becomes
 its own account, so each keeps its own favicon, profile link and place
