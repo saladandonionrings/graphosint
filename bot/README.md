@@ -57,10 +57,10 @@ New commands can take a few minutes to appear the first time.
 Then, in a channel the bot can see: `/case load` with a JSON export
 from Save JSON, and `/case show`.
 
-**Keeping it running.** `graphosint-bot.service` is a systemd unit for
-a server: it reads the token from a root-only environment file, keeps
-the cases in `/var/lib/graphosint` with mode 700, and restarts the bot
-if it stops. Its header has the three commands to install it.
+**Putting it on a server.** `DEPLOY.md` covers that: a locked down
+machine with no incoming port, a user that owns nothing else, the
+cases encrypted at rest, and a systemd unit stripped of everything the
+bot does not need. It also says plainly what hosting does not protect.
 
 Cases are written to `bot/cases/<channel id>.json`, mode 600. Set
 `GRAPHOSINT_DATA` to put them elsewhere. `/case forget` deletes one.
@@ -68,8 +68,10 @@ Cases are written to `bot/cases/<channel id>.json`, mode 600. Set
 ## What this protects, and what it does not
 
 The data never becomes a public URL: it goes to the channel, and only
-members of that channel see it. The bot logs no case content.
+members of that channel see it. Stored cases are encrypted when
+`GRAPHOSINT_KEY` is set, and the bot logs no case content.
 
 It is not end-to-end encrypted. Discord sees what the bot posts, the
-host running the bot holds the case files, and anyone who can read the
-channel can copy what they read. Treat the channel as the audience.
+host running the bot holds the key while it runs, and anyone who can
+read the channel can copy what they read. Treat the channel as the
+audience. `DEPLOY.md` goes through this in full.

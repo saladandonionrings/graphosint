@@ -1,11 +1,8 @@
-# Keeping the bot running. Copy to /etc/systemd/system/, edit the three
-# paths and the user, then:
-#   systemctl daemon-reload && systemctl enable --now graphosint-bot
+# Keeping the bot running on a server. Install with the three commands in
+# DEPLOY.md, which also sets up the user, the secrets file and the key.
 #
-# The token goes in an environment file readable only by root, never in
-# this unit: systemctl show would print it.
-#   install -m 600 /dev/null /etc/graphosint-bot.env
-#   echo DISCORD_TOKEN=... >> /etc/graphosint-bot.env
+# The bot opens no port. It only makes outgoing connections to Discord,
+# so nothing has to be reachable from outside the machine.
 
 [Unit]
 Description=GraphOSINT Discord bot
@@ -15,20 +12,50 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=graphosint
+Group=graphosint
 WorkingDirectory=/opt/graphosint/bot
-EnvironmentFile=/etc/graphosint-bot.env
-Environment=GRAPHOSINT_DATA=/var/lib/graphosint
-ExecStart=/usr/bin/python3 bot.py
+ExecStart=/opt/graphosint/venv/bin/python bot.py
 Restart=on-failure
 RestartSec=10
 
-# The bot reads cases and talks to Discord. Nothing else.
+# The token and the storage key, in a file only root can read.
+EnvironmentFile=/etc/graphosint-bot.env
+Environment=GRAPHOSINT_DATA=/var/lib/graphosint
+Environment=PYTHONDONTWRITEBYTECODE=1
+
+# Cases live here, owned by the service and reachable by nobody else.
+StateDirectory=graphosint
+StateDirectoryMode=0700
+UMask=0077
+
+# The bot reads a case and talks to Discord. It needs nothing else, so
+# everything else is taken away from it.
 NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+PrivateUsers=yes
+PrivateDevices=yes
 PrivateTmp=yes
 ProtectSystem=strict
 ProtectHome=yes
-StateDirectory=graphosint
-StateDirectoryMode=0700
+ProtectProc=invisible
+ProcSubset=pid
+ProtectClock=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RemoveIPC=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
 
 [Install]
 WantedBy=multi-user.target
