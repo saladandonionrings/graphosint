@@ -32,6 +32,11 @@ An email also records the sites the address is registered on, each
 with the page it was found through, and a Google address gets a GAIA
 ID field whose Maps contributions page is linked from the panel.
 
+A username is entered once with every site it is on. Each site becomes
+its own account, so each keeps its own favicon, profile link and place
+in the graph, and they collapse under a single handle like any other
+accounts.
+
 The same handle found on several sites is collapsed into one `@handle`
 node once the graph passes fifteen entities, since a dozen near
 identical nodes is unreadable. Clicking it lists every account behind
