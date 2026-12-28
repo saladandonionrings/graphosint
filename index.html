@@ -185,6 +185,14 @@
         .radio-row { display: flex; gap: 18px; flex-wrap: wrap; font-size: 0.8rem; color: var(--text-main); }
         .radio-row label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
         .radio-row input { accent-color: var(--accent); cursor: pointer; }
+        .link-list { display: flex; flex-direction: column; gap: 6px; margin-bottom: 8px; }
+        .link-row {
+            display: flex; align-items: center; gap: 8px; background: var(--bg-canvas);
+            border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 0.75rem;
+        }
+        .link-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-main); }
+        .link-row button { background: none; border: none; color: var(--text-muted); cursor: pointer; font-size: 0.8rem; }
+        .link-row button:hover { color: #EF4444; }
         .form-label { display: block; font-size: 0.75rem; color: var(--text-muted); margin-bottom: 8px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em;}
         .custom-select, .custom-input { width: 100%; background: var(--bg-canvas); border: 1px solid var(--border); color: var(--text-main); padding: 12px; border-radius: 6px; font-family: 'JetBrains Mono', monospace; font-size: 0.9rem; }
         .custom-input:focus, .custom-select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px rgba(59,130,246,0.2); }
@@ -386,6 +394,9 @@
             <button class="tool-btn" data-tooltip="Arrange graph" onclick="autoArrange()" style="margin-top: 20px;">
                 <i class="ph ph-graph"></i>
             </button>
+            <button class="tool-btn" id="btn-group" data-tooltip="Group usernames by handle" onclick="toggleUsernameGrouping()">
+                <i class="ph ph-at"></i>
+            </button>
             <button class="tool-btn" data-tooltip="Reset workspace" onclick="clearGraph()">
                 <i class="ph ph-broom"></i>
             </button>
@@ -517,8 +528,12 @@
                 </div>
             </div>
             <div class="form-group">
-                <label class="form-label">Source link (optional)</label>
-                <input type="text" class="custom-input" id="nodeLink" placeholder="https://..." autocomplete="off">
+                <label class="form-label">Source links (optional)</label>
+                <div id="link-list" class="link-list"></div>
+                <div class="tag-add-row">
+                    <input type="text" class="custom-input" id="nodeLink" placeholder="https://..." autocomplete="off">
+                    <button type="button" onclick="addLinkFromInput()"><i class="ph ph-plus"></i></button>
+                </div>
             </div>
             <div class="modal-actions">
                 <button class="btn-modal btn-cancel" onclick="closeNodeModal()">Cancel</button>
@@ -558,6 +573,16 @@
             const svg = `
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="128" height="128">
                 <path fill="${color}" d="${pathData}"/>
+            </svg>`;
+            return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace(/\n/g, '').replace(/\s+/g, ' '));
+        }
+
+        // A typographic mark rather than a drawn glyph, for the "@" a grouped
+        // handle is shown as.
+        function createGlyphUrl(text, color) {
+            const svg = `
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="128" height="128">
+                <text x="12" y="13" text-anchor="middle" dominant-baseline="central" font-family="monospace" font-size="24" font-weight="700" fill="${color}">${text}</text>
             </svg>`;
             return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace(/\n/g, '').replace(/\s+/g, ' '));
         }
@@ -690,9 +715,12 @@
         searchIndex = ((index % searchMatches.length) + searchMatches.length) % searchMatches.length;
         var id = searchMatches[searchIndex];
 
-        network.selectNodes([id]);
-        network.focus(id, { scale: 1.2, animation: { duration: 500, easingFunction: 'easeInOutQuad' } });
-        openSidebar(nodes.get(id));
+        // A match can be an account collapsed into a grouped handle, which
+        // has no position of its own: aim at whatever is actually on screen.
+        var onScreen = network.findNode(id)[0] || id;
+        network.selectNodes([onScreen]);
+        network.focus(onScreen, { scale: 1.2, animation: { duration: 500, easingFunction: 'easeInOutQuad' } });
+        openSidebarFor(onScreen);
         updateSearchStatus();
     }
 
@@ -803,7 +831,7 @@
         
         network = new vis.Network(container, data, options);
 
-        network.on("selectNode", function (params) { openSidebar(nodes.get(params.nodes[0])); });
+        network.on("selectNode", function (params) { openSidebarFor(params.nodes[0]); });
         network.on("deselectNode", function () { closeSidebar(); });
 
             // --- NEIGHBOR HIGHLIGHT ON HOVER ---
@@ -830,13 +858,21 @@
             menu.replaceChildren();
 
             // 1. MERGE HANDLING (2 nodes selected)
-            if (selectedNodes.length === 2 && selectedNodes.includes(nodeId)) {
+            if (selectedNodes.length === 2 && selectedNodes.includes(nodeId) && !network.isCluster(nodeId)) {
                 var sourceNodeId = selectedNodes.find(id => id !== nodeId); // The one being absorbed
                 menu.appendChild(buildMenuItem('ph ph-git-merge', 'Merge into this entity', function() { mergeNodes(nodeId, sourceNodeId); }));
                 menu.appendChild(buildMenuSeparator());
                 menu.appendChild(buildMenuItem('ph ph-x', 'Clear selection', function() { document.getElementById('contextMenu').style.display = 'none'; network.unselectAll(); }));
             }
-            // 2. SINGLE NODE HANDLING
+            // 2. A GROUPED HANDLE: the entities behind it are not on screen
+            else if (nodeId && network.isCluster(nodeId)) {
+                openGroupSidebar(nodeId);
+                menu.appendChild(buildMenuItem('ph ph-arrows-out', 'Expand this group', function() {
+                    document.getElementById('contextMenu').style.display = 'none';
+                    expandOneUsernameGroup(nodeId);
+                }));
+            }
+            // 3. SINGLE NODE HANDLING
             else if (nodeId) {
                 if (!selectedNodes.includes(nodeId)) network.selectNodes([nodeId]);
                 openSidebar(nodes.get(nodeId));
@@ -846,14 +882,14 @@
                 menu.appendChild(buildMenuSeparator());
                 menu.appendChild(buildMenuItem('ph ph-trash', 'Delete', function() { deleteSpecificNode(nodeId); }, true));
             }
-            // 3. LINK HANDLING (Edge)
+            // 4. LINK HANDLING (Edge)
             else if (edgeId) {
                 network.selectEdges([edgeId]);
                 menu.appendChild(buildMenuItem('ph ph-text-t', 'Label link', function() { labelEdge(edgeId); }));
                 menu.appendChild(buildMenuSeparator());
                 menu.appendChild(buildMenuItem('ph ph-trash', 'Delete link', function() { deleteSpecificEdge(edgeId); }, true));
             }
-            // 4. EMPTY SPACE HANDLING
+            // 5. EMPTY SPACE HANDLING
             else {
                 network.unselectAll();
                 closeSidebar();
@@ -1261,7 +1297,10 @@
 
     function settleLayoutSoon() {
         clearTimeout(settleTimer);
-        settleTimer = setTimeout(freezeLayout, LAYOUT_SETTLE_DELAY);
+        settleTimer = setTimeout(function() {
+            freezeLayout();
+            applyUsernameGrouping();
+        }, LAYOUT_SETTLE_DELAY);
     }
 
     function freezeLayout() {
@@ -1281,8 +1320,115 @@
 
     function autoArrange() {
         if (nodes.length === 0) { showToast("Nothing to arrange.", "error"); return; }
+        expandUsernameGroups();
         arrangeGraph(null);
+        applyUsernameGrouping();
         showToast("Graph arranged.", "success");
+    }
+
+    // --- USERNAME GROUPING ---
+    // One handle reused across a dozen sites fills the graph with near
+    // identical nodes. Above a certain size they are collapsed into a single
+    // "@handle" node, and the per-site accounts are listed in the panel.
+    // Collapsing is a view operation: the entities stay in the data, in the
+    // exports and in the stats, and expanding brings them straight back.
+    var USERNAME_GROUP_THRESHOLD = 15;
+    var usernameGroupChoice = null; // null = decided by graph size
+    var usernameClusterIds = [];
+
+    function usernameGroupsInGraph() {
+        var byHandle = {};
+        nodes.get().forEach(function(n) {
+            if (!n.details || n.details.TypeKey !== 'id') return;
+            var handle = String(n.details["Raw Data"] || '').trim();
+            if (!handle) return;
+            var key = handle.toLowerCase();
+            byHandle[key] = byHandle[key] || { key: key, label: handle, members: [] };
+            byHandle[key].members.push(n);
+        });
+
+        // Same handle, different sites: two accounts on the same site are
+        // duplicates, which is the merge tool's job, not this one's.
+        return Object.keys(byHandle).map(k => byHandle[k]).filter(function(group) {
+            var sites = new Set(group.members.map(m => String(m.details.Platform || '').toLowerCase()));
+            return group.members.length >= 2 && sites.size >= 2;
+        });
+    }
+
+    function usernameGroupingOn() {
+        return usernameGroupChoice === null
+            ? nodes.length >= USERNAME_GROUP_THRESHOLD
+            : usernameGroupChoice;
+    }
+
+    // vis drops released nodes next to the cluster, piling them on top of
+    // each other; each account goes back to the slot it was pinned at.
+    function openUsernameCluster(clusterId) {
+        if (!network.isCluster(clusterId)) return;
+        network.openCluster(clusterId, {
+            releaseFunction: function(clusterPosition, containedNodesPositions) {
+                var restored = {};
+                Object.keys(containedNodesPositions).forEach(function(id) {
+                    var node = nodes.get(id);
+                    restored[id] = node && typeof node.x === 'number'
+                        ? { x: node.x, y: node.y }
+                        : containedNodesPositions[id];
+                });
+                return restored;
+            }
+        });
+    }
+
+    function expandUsernameGroups() {
+        usernameClusterIds.forEach(openUsernameCluster);
+        usernameClusterIds = [];
+    }
+
+    function applyUsernameGrouping() {
+        if (!network) return;
+        expandUsernameGroups();
+        document.getElementById('btn-group').classList.toggle('active', usernameGroupingOn());
+        if (!usernameGroupingOn()) return;
+
+        usernameGroupsInGraph().forEach(function(group) {
+            var clusterId = 'usernames:' + group.key;
+            var anchor = group.members.find(m => typeof m.x === 'number') || {};
+            network.cluster({
+                joinCondition: function(nodeOptions) {
+                    return nodeOptions.details
+                        && nodeOptions.details.TypeKey === 'id'
+                        && String(nodeOptions.details["Raw Data"] || '').trim().toLowerCase() === group.key;
+                },
+                clusterNodeProperties: {
+                    id: clusterId,
+                    label: group.label + ' (' + group.members.length + ')',
+                    shape: 'image',
+                    image: createGlyphUrl('@', ENTITY_CONFIG.id.color),
+                    size: 28,
+                    physics: false,
+                    // Takes one member's slot rather than the middle of them
+                    // all, which could sit on top of an unrelated entity.
+                    x: anchor.x,
+                    y: anchor.y,
+                    color: { border: ENTITY_CONFIG.id.color, highlight: { border: '#FFFFFF' } },
+                    font: Object.assign({ face: 'JetBrains Mono', size: 13, align: 'center' }, nodeFontTheme())
+                }
+            });
+            if (network.isCluster(clusterId)) usernameClusterIds.push(clusterId);
+        });
+    }
+
+    function toggleUsernameGrouping() {
+        if (nodes.length === 0) { showToast("Nothing to group.", "error"); return; }
+        usernameGroupChoice = !usernameGroupingOn();
+        applyUsernameGrouping();
+        if (usernameGroupChoice && usernameClusterIds.length === 0) {
+            showToast("No handle is used on more than one site.", "info");
+            return;
+        }
+        showToast(usernameGroupChoice
+            ? `${usernameClusterIds.length} handle(s) grouped.`
+            : "Usernames expanded.", "success");
     }
 
     // --- MINIMAP ---
@@ -1331,9 +1477,12 @@
         ctx.clearRect(0, 0, canvas.width, canvas.height);
         var t = getMinimapTransform();
         if (!t) return;
+        var positions = network.getPositions();
 
         nodeList.forEach(function(n) {
-            var pos = network.getPositions([n.id])[n.id];
+            // One lookup for the whole graph: asking node by node makes vis
+            // complain about every entity collapsed into a grouped handle.
+            var pos = positions[n.id];
             if (!pos) return;
             var mapped = t.toMap(pos.x, pos.y);
             ctx.beginPath();
@@ -1473,6 +1622,60 @@
         syncTypeFields();
     });
 
+    // --- SOURCE LINKS ---
+    // An entity is usually backed by more than one page, so links are a list
+    // the form builds up rather than a single field.
+    var modalLinks = [];
+
+    function renderLinkList() {
+        var list = document.getElementById('link-list');
+        list.replaceChildren();
+        modalLinks.forEach(function(link, index) {
+            var row = document.createElement('div');
+            row.className = 'link-row';
+            var text = document.createElement('span');
+            text.textContent = link;
+            text.title = link;
+            var remove = document.createElement('button');
+            remove.type = 'button';
+            remove.innerHTML = '<i class="ph ph-x"></i>';
+            remove.addEventListener('click', function() {
+                modalLinks.splice(index, 1);
+                renderLinkList();
+            });
+            row.appendChild(text);
+            row.appendChild(remove);
+            list.appendChild(row);
+        });
+    }
+
+    function addLinkFromInput() {
+        var input = document.getElementById('nodeLink');
+        var value = input.value.trim();
+        if (!value || modalLinks.includes(value)) { input.value = ''; return; }
+        modalLinks.push(value);
+        input.value = '';
+        renderLinkList();
+    }
+
+    document.getElementById('nodeLink').addEventListener('keydown', function(e) {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        addLinkFromInput();
+    });
+
+    // Links already held by an entity, old single-link data included.
+    function linksOf(details) {
+        if (Array.isArray(details.Links)) return details.Links.map(String);
+        return details.Link ? [String(details.Link)] : [];
+    }
+
+    function setModalLinks(links) {
+        modalLinks = links.slice();
+        document.getElementById('nodeLink').value = '';
+        renderLinkList();
+    }
+
     document.getElementById('nodeValue').addEventListener('input', function(e) {
         if (typeChosenByHand) return;
         var detected = detectEntityType(e.target.value);
@@ -1498,7 +1701,7 @@
         editingNodeId = null;
         document.getElementById('nodeType').value = 'person';
         document.getElementById('nodeValue').value = '';
-        document.getElementById('nodeLink').value = '';
+        setModalLinks([]);
         typeChosenByHand = false;
         syncTypeFields();
         document.getElementById('nodeModal').style.display = 'flex';
@@ -1557,8 +1760,13 @@
         var sourceNode = nodes.get(sourceId);
 
         if(sourceNode.details && targetNode.details) {
+            // Source links are a list, so the two lists join instead of one
+            // of them being filed away as the old value.
+            var mergedLinks = linksOf(targetNode.details)
+                .concat(linksOf(sourceNode.details).filter(l => !linksOf(targetNode.details).includes(l)));
+
             for (const [key, value] of Object.entries(sourceNode.details)) {
-                if(key !== "TypeKey" && key !== "Classification") {
+                if(key !== "TypeKey" && key !== "Classification" && key !== "Link" && key !== "Links") {
                      if(!targetNode.details[key]) {
                          targetNode.details[key] = value; // Add missing info
                      } else if (targetNode.details[key] !== value) {
@@ -1566,6 +1774,9 @@
                      }
                 }
             }
+
+            delete targetNode.details.Link;
+            if (mergedLinks.length) targetNode.details.Links = mergedLinks;
 
             var mergedTags = (targetNode.tags || []).slice();
             (sourceNode.tags || []).forEach(function(tag) {
@@ -1598,7 +1809,7 @@
         var type = node.details.TypeKey || 'note';
         document.getElementById('nodeType').value = type;
         document.getElementById('nodeValue').value = node.details["Raw Data"] || '';
-        document.getElementById('nodeLink').value = node.details.Link || '';
+        setModalLinks(linksOf(node.details));
         // The entity already has a type: detection must not override it.
         typeChosenByHand = true;
         syncTypeFields();
@@ -1705,13 +1916,15 @@
             var value = document.getElementById('nodeValue').value.trim();
             var platformInput = document.getElementById('nodePlatform');
             var platform = platformInput ? platformInput.value.trim() : '';
-            var link = document.getElementById('nodeLink').value.trim();
+            // A link typed but not added yet still counts: nobody expects to
+            // lose it for not pressing the button.
+            addLinkFromInput();
 
             if (!value) { showToast("Please enter a value.", "error"); return; }
 
             var center = rightClickPos ? rightClickPos : network.getViewPosition();
             var nodeData = buildNodeData(type, value, platform, readTypeFields(type));
-            if (link) nodeData.details["Link"] = link;
+            if (modalLinks.length) nodeData.details["Links"] = modalLinks.slice();
 
             if (editingNodeId) {
                 nodeData.id = editingNodeId;
@@ -1733,6 +1946,57 @@
         }
 
         // --- SIDEBAR (Notes & Properties) ---
+        // Clicking a grouped handle opens the accounts behind it: one row per
+        // site, with its favicon and its source link when there is one.
+        function openGroupSidebar(clusterId) {
+            var members = network.getNodesInCluster(clusterId).map(id => nodes.get(id)).filter(Boolean);
+            if (members.length === 0) return;
+
+            var handle = members[0].details["Raw Data"] || '';
+            var html = `<div class="data-group"><div class="data-label">Handle</div><div class="data-value">${escapeHTML(handle)}</div></div>`;
+            html += `<div class="data-label">${members.length} accounts</div>`;
+
+            members.forEach(function(member) {
+                var site = member.details.Platform || 'Unknown site';
+                var favicon = member.details.Platform
+                    ? `<img src="https://icon.horse/icon/${escapeHTML(member.details.Platform)}" style="width: 16px; height: 16px; border-radius: 4px;">`
+                    : '';
+                var value = escapeHTML(member.details["Raw Data"] || '');
+                var linkRows = linksOf(member.details).map(function(link) {
+                    var safeLink = escapeHTML(link);
+                    return isSafeHttpUrl(link)
+                        ? `<a href="${safeLink}" target="_blank" rel="noopener noreferrer" style="color: var(--accent); word-break: break-all; font-size: 0.75rem;">${safeLink}</a>`
+                        : `<span style="font-size: 0.75rem; color: var(--text-muted); word-break: break-all;">${safeLink}</span>`;
+                }).join('<br>');
+
+                html += `
+                    <div class="data-group">
+                        <div class="data-label" style="display: flex; align-items: center; gap: 6px;">${favicon}${escapeHTML(site)}</div>
+                        <div class="data-value">${value}${linkRows ? '<br>' + linkRows : ''}</div>
+                    </div>`;
+            });
+
+            html += `<button class="btn-modal btn-confirm" style="width: 100%;" onclick="expandOneUsernameGroup('${escapeHTML(clusterId)}')">Expand this group</button>`;
+
+            document.getElementById('sidebar-content').innerHTML = html;
+            document.getElementById('sidebar').classList.add('active');
+        }
+
+        function expandOneUsernameGroup(clusterId) {
+            if (!network.isCluster(clusterId)) return;
+            openUsernameCluster(clusterId);
+            usernameClusterIds = usernameClusterIds.filter(id => id !== clusterId);
+            closeSidebar();
+        }
+
+        // Entry point for anything the user clicks: a grouped handle has no
+        // entry of its own in the data.
+        function openSidebarFor(nodeId) {
+            if (network.isCluster(nodeId)) { openGroupSidebar(nodeId); return; }
+            var node = nodes.get(nodeId);
+            if (node) openSidebar(node);
+        }
+
         function openSidebar(node) {
             const sidebar = document.getElementById('sidebar');
             const content = document.getElementById('sidebar-content');
@@ -1744,6 +2008,9 @@
             if (node.details) {
                 for (const [key, value] of Object.entries(node.details)) {
                     if (key === "TypeKey" || key === "Notes" || key === "Classification") continue;
+                    // One entity can hold both the old single link and a list
+                    // after an import: the list already covers both.
+                    if (key === "Link" && Array.isArray(node.details.Links)) continue;
 
                     if (key === "Platform") {
                         let safeValue = escapeHTML(value);
@@ -1756,11 +2023,16 @@
                                     ${safeValue}
                                 </div>
                             </div>`;
-                    } else if (key === "Link") {
-                        let safeValue = escapeHTML(value);
-                        html += isSafeHttpUrl(value)
-                            ? `<div class="data-group"><div class="data-label">${key}</div><div class="data-value"><a href="${safeValue}" target="_blank" rel="noopener noreferrer" style="color: var(--accent); word-break: break-all;">${safeValue}</a></div></div>`
-                            : `<div class="data-group"><div class="data-label">${key}</div><div class="data-value">${safeValue}</div></div>`;
+                    } else if (key === "Link" || key === "Links") {
+                        let links = linksOf(node.details);
+                        html += `<div class="data-group"><div class="data-label">${links.length > 1 ? 'Source links' : 'Source link'}</div><div class="data-value">`;
+                        html += links.map(function(link) {
+                            let safeLink = escapeHTML(link);
+                            return isSafeHttpUrl(link)
+                                ? `<a href="${safeLink}" target="_blank" rel="noopener noreferrer" style="color: var(--accent); word-break: break-all;">${safeLink}</a>`
+                                : `<span style="word-break: break-all;">${safeLink}</span>`;
+                        }).join('<br>');
+                        html += `</div></div>`;
                     } else {
                         let safeKey = escapeHTML(key);
                         let safeValue = escapeHTML(value);
@@ -2188,7 +2460,14 @@
         var nodeList = nodes.get();
         if (nodeList.length === 0) { showToast("Nothing to export.", "error"); return; }
 
-        var positions = network.getPositions();
+        // A node collapsed into a grouped handle has no live position: fall
+        // back to the one stored on it, so the export holds the whole case.
+        var live = network.getPositions();
+        var positions = {};
+        nodeList.forEach(function(n) {
+            var p = live[n.id] || (typeof n.x === 'number' ? { x: n.x, y: n.y } : null);
+            if (p) positions[n.id] = p;
+        });
         var minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
         nodeList.forEach(function(n) {
             var p = positions[n.id];
@@ -2261,7 +2540,15 @@
             return /[",\n]/.test(text) ? '"' + text.replace(/"/g, '""') + '"' : text;
         }
 
-        var rows = [['type', 'value', 'platform', 'classification', 'tags', 'links', 'notes'].join(',')];
+        // Counted from the edge list rather than asked of the network, which
+        // does not know the entities collapsed into a grouped handle.
+        var degree = {};
+        edges.get().forEach(function(e) {
+            degree[e.from] = (degree[e.from] || 0) + 1;
+            degree[e.to] = (degree[e.to] || 0) + 1;
+        });
+
+        var rows = [['type', 'value', 'platform', 'classification', 'tags', 'connections', 'sources', 'notes'].join(',')];
         nodeList.forEach(function(n) {
             var details = n.details || {};
             rows.push([
@@ -2270,7 +2557,8 @@
                 csvField(details.Platform || ''),
                 csvField(details.Classification || ''),
                 csvField((n.tags || []).map(t => t.text).join(' ')),
-                csvField(network.getConnectedEdges(n.id).length),
+                csvField(degree[n.id] || 0),
+                csvField(linksOf(details).join(' ')),
                 csvField(details.Notes || '')
             ].join(','));
         });
