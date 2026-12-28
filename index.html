@@ -734,11 +734,17 @@
         var type = node.details.TypeKey;
         var raw = (node.details["Raw Data"] || "").trim().toLowerCase();
         if (!raw) return;
+        var platform = String(node.details.Platform || '').trim().toLowerCase();
 
         var match = nodes.get().find(function(n) {
-            return n.id !== nodeId && n.details &&
-                n.details.TypeKey === type &&
-                (n.details["Raw Data"] || "").trim().toLowerCase() === raw;
+            if (n.id === nodeId || !n.details) return false;
+            if (n.details.TypeKey !== type) return false;
+            if ((n.details["Raw Data"] || "").trim().toLowerCase() !== raw) return false;
+            // The same handle on another site is a second account, not a
+            // duplicate: that is what grouping is for, and merging the two
+            // would destroy one of them.
+            if (type === 'id') return String(n.details.Platform || '').trim().toLowerCase() === platform;
+            return true;
         });
 
         if (match) showDuplicateToast(match.id, nodeId, match.details["Raw Data"]);
@@ -1360,17 +1366,58 @@
         }, LAYOUT_SETTLE_DELAY);
     }
 
+    // Nothing may sit on top of anything else. Pairs closer than this are
+    // pushed apart, a few passes being enough to settle a whole pile since
+    // each pass only has to undo what the one before could not.
+    var MIN_NODE_DISTANCE = 170;
+
+    function separateOverlaps(placed) {
+        // Entities on the exact same point have no direction to be pushed
+        // apart in, so they are seeded on a small spiral first.
+        var occupied = {};
+        placed.forEach(function(p, index) {
+            var key = Math.round(p.x) + ',' + Math.round(p.y);
+            if (!occupied[key]) { occupied[key] = 1; return; }
+            var angle = index * 2.39996;
+            var radius = MIN_NODE_DISTANCE * 0.6 * Math.sqrt(occupied[key]);
+            p.x += Math.cos(angle) * radius;
+            p.y += Math.sin(angle) * radius;
+            occupied[key]++;
+        });
+
+        for (var pass = 0; pass < 20; pass++) {
+            var moved = false;
+            for (var i = 0; i < placed.length; i++) {
+                for (var j = i + 1; j < placed.length; j++) {
+                    var a = placed[i], b = placed[j];
+                    var dx = b.x - a.x, dy = b.y - a.y;
+                    var distance = Math.hypot(dx, dy);
+                    if (distance >= MIN_NODE_DISTANCE) continue;
+
+                    if (distance < 0.01) { dx = Math.cos(i + j); dy = Math.sin(i + j); distance = 1; }
+                    var push = (MIN_NODE_DISTANCE - distance) / 2;
+                    var ux = dx / distance, uy = dy / distance;
+                    a.x -= ux * push; a.y -= uy * push;
+                    b.x += ux * push; b.y += uy * push;
+                    moved = true;
+                }
+            }
+            if (!moved) break;
+        }
+        return placed;
+    }
+
     function freezeLayout() {
         if (!network || nodes.length === 0) return;
         var positions = network.getPositions();
-        var pinned = nodes.get()
+        var placed = separateOverlaps(nodes.get()
             .filter(n => positions[n.id])
-            .map(n => ({ id: n.id, x: Math.round(positions[n.id].x), y: Math.round(positions[n.id].y), physics: false }));
+            .map(n => ({ id: n.id, x: positions[n.id].x, y: positions[n.id].y })));
 
         // Pinning is not a content change: keep it out of undo and autosave,
         // and out of the mutation handler that would schedule another pass.
         isHoverEffect = true;
-        nodes.update(pinned);
+        nodes.update(placed.map(p => ({ id: p.id, x: Math.round(p.x), y: Math.round(p.y), physics: false })));
         isHoverEffect = false;
         network.stopSimulation();
     }
@@ -1479,6 +1526,7 @@
         if (nodes.length === 0) { showToast("Nothing to group.", "error"); return; }
         usernameGroupChoice = !usernameGroupingOn();
         applyUsernameGrouping();
+        if (!usernameGroupChoice) requestAnimationFrame(freezeLayout);
         if (usernameGroupChoice && usernameClusterIds.length === 0) {
             showToast("No handle is used on more than one site.", "info");
             return;
@@ -1892,12 +1940,22 @@
     function mergeNodes(targetId, sourceId) {
         document.getElementById('contextMenu').style.display = 'none';
 
+        // A grouped handle is a view of several accounts, not an entity:
+        // merging it would take the whole group with it.
+        if (network.isCluster(targetId) || network.isCluster(sourceId)) {
+            showToast("Expand the group before merging its accounts.", "error");
+            return;
+        }
+
         var connectedEdges = network.getConnectedEdges(sourceId);
         var newEdges = [];
 
         connectedEdges.forEach(function(edgeId) {
             var edge = edges.get(edgeId);
-            
+            // A collapsed group shows edges of its own that the data does
+            // not hold.
+            if (!edge) return;
+
             if ((edge.from === targetId && edge.to === sourceId) || (edge.from === sourceId && edge.to === targetId)) {
                 return;
             }
@@ -2186,6 +2244,9 @@
             if (!network.isCluster(clusterId)) return;
             openUsernameCluster(clusterId);
             usernameClusterIds = usernameClusterIds.filter(id => id !== clusterId);
+            // The accounts come back where they were pinned, which another
+            // entity may have taken in the meantime.
+            requestAnimationFrame(freezeLayout);
             closeSidebar();
         }
 

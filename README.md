@@ -57,6 +57,10 @@ Typing a value picks the type on its own: `+33 6 ...` is a phone,
 off for that entity. The same detection fills in unknown or missing
 types on CSV and case imports.
 
+Once the layout settles it is pinned, and no two entities are left
+sitting on top of each other: anything closer than a node's width is
+pushed apart, including entities created on the same spot.
+
 Imported cases are laid out as a radial tree around their target, with
 ring spacing derived from how many nodes sit on each ring, so a large
 case stays readable. The arrange button re-runs that layout on the
