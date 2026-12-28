@@ -579,12 +579,16 @@
             return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace(/\n/g, '').replace(/\s+/g, ' '));
         }
 
-        // A typographic mark rather than a drawn glyph, for the "@" a grouped
-        // handle is shown as.
-        function createGlyphUrl(text, color) {
+        // The badge a collapsed handle is drawn as: the @ in the label color
+        // on a chip tinted with the username color, backed by a second card
+        // so it reads as a stack of accounts. The glyph keeps room around it,
+        // so it cannot be clipped by whatever monospace font is installed.
+        function createGroupIconUrl(tint, glyphColor) {
             const svg = `
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="128" height="128">
-                <text x="12" y="13" text-anchor="middle" dominant-baseline="central" font-family="monospace" font-size="24" font-weight="700" fill="${color}">${text}</text>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="128" height="128">
+                <rect x="5" y="2" width="24" height="24" rx="7" fill="none" stroke="${tint}" stroke-opacity="0.3" stroke-width="1.2"/>
+                <rect x="3" y="5" width="24" height="24" rx="7" fill="${tint}" fill-opacity="0.14" stroke="${tint}" stroke-opacity="0.5" stroke-width="1.2"/>
+                <text x="15" y="17" text-anchor="middle" dy=".35em" font-family="monospace" font-size="15" font-weight="600" fill="${glyphColor}">@</text>
             </svg>`;
             return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace(/\n/g, '').replace(/\s+/g, ' '));
         }
@@ -1157,6 +1161,9 @@
         localStorage.setItem('GraphOSINT_Theme', isLight ? 'light' : 'dark');
         document.getElementById('btn-theme').innerHTML = isLight ? '<i class="ph ph-moon"></i>' : '<i class="ph ph-sun"></i>';
         applyFontTheme();
+        // The grouped-handle badge carries the label color, so it is redrawn
+        // with it.
+        applyUsernameGrouping();
         scheduleMinimapDraw();
     }
 
@@ -1440,7 +1447,7 @@
                     id: clusterId,
                     label: group.label + ' (' + group.members.length + ')',
                     shape: 'image',
-                    image: createGlyphUrl('@', ENTITY_CONFIG.id.color),
+                    image: createGroupIconUrl(ENTITY_CONFIG.id.color, nodeFontTheme().color),
                     size: 28,
                     physics: false,
                     // Takes one member's slot rather than the middle of them
