@@ -36,6 +36,12 @@ can be expanded from there. The at-sign button forces grouping on or
 off whatever the graph size. Collapsing only changes the view: the
 per-site entities stay in the data, the exports and the stats.
 
+For the sites whose profile URL follows from the handle (x, Instagram,
+LinkedIn, Reddit, GitHub, Telegram, TikTok, Tumblr, Revolut, Zepeto
+and others), the panel offers that link directly. It is built from the
+handle and the site, so it says where the profile would live, not that
+it exists.
+
 Typing a value picks the type on its own: `+33 6 ...` is a phone,
 `a@b.com` an email, `192.0.2.0/24` a netblock, `example.com` a domain,
 `CN=...` a certificate. Choosing a type by hand turns the detection

@@ -469,6 +469,8 @@
                     <option value="tumblr.com">
                     <option value="vk.com">
                     <option value="skype.com">
+                    <option value="revolut.me">
+                    <option value="zepeto.me">
                 </datalist>
             </div>
             </div>
@@ -597,6 +599,41 @@
 
         // Only allows http(s) as a clickable link target: a "Link" imported
         // with a javascript:/data: scheme is rendered as plain text, never clickable.
+        // Where each site puts the profile for a handle. The link is built
+        // from the pattern and the handle, so it says where the profile
+        // would live, not that it exists. Sites whose profiles are not
+        // addressed by handle, such as WhatsApp or Discord, are left out.
+        const PLATFORM_PROFILE_URLS = {
+            'x.com': 'https://x.com/{username}',
+            'facebook.com': 'https://facebook.com/{username}',
+            'instagram.com': 'https://instagram.com/{username}',
+            'linkedin.com': 'https://linkedin.com/in/{username}',
+            'tiktok.com': 'https://tiktok.com/@{username}',
+            'youtube.com': 'https://youtube.com/@{username}',
+            'reddit.com': 'https://reddit.com/user/{username}',
+            'github.com': 'https://github.com/{username}',
+            'snapchat.com': 'https://snapchat.com/add/{username}',
+            'telegram.org': 'https://t.me/{username}',
+            'pinterest.com': 'https://pinterest.com/{username}',
+            'twitch.tv': 'https://twitch.tv/{username}',
+            'threads.net': 'https://threads.net/@{username}',
+            'tumblr.com': 'https://{username}.tumblr.com',
+            'vk.com': 'https://vk.com/{username}',
+            'revolut.me': 'https://revolut.me/{username}',
+            // The brand domain is what gets typed as the platform; the
+            // profile itself lives on the web subdomain.
+            'zepeto.me': 'https://web.zepeto.me/share/user/profile/{username}',
+            'web.zepeto.me': 'https://web.zepeto.me/share/user/profile/{username}'
+        };
+
+        function profileUrlFor(details) {
+            if (!details) return null;
+            var platform = String(details.Platform || '').trim().toLowerCase().replace(/^www\./, '');
+            var handle = String(details["Raw Data"] || '').trim().replace(/^@/, '');
+            var pattern = PLATFORM_PROFILE_URLS[platform];
+            return pattern && handle ? pattern.replace('{username}', encodeURIComponent(handle)) : null;
+        }
+
         function isSafeHttpUrl(value) {
             try {
                 var url = new URL(value, window.location.href);
@@ -1962,6 +1999,10 @@
                     ? `<img src="https://icon.horse/icon/${escapeHTML(member.details.Platform)}" style="width: 16px; height: 16px; border-radius: 4px;">`
                     : '';
                 var value = escapeHTML(member.details["Raw Data"] || '');
+                var profile = profileUrlFor(member.details);
+                var handleCell = profile
+                    ? `<a href="${escapeHTML(profile)}" target="_blank" rel="noopener noreferrer" style="color: var(--accent);">${value}</a>`
+                    : value;
                 var linkRows = linksOf(member.details).map(function(link) {
                     var safeLink = escapeHTML(link);
                     return isSafeHttpUrl(link)
@@ -1972,7 +2013,7 @@
                 html += `
                     <div class="data-group">
                         <div class="data-label" style="display: flex; align-items: center; gap: 6px;">${favicon}${escapeHTML(site)}</div>
-                        <div class="data-value">${value}${linkRows ? '<br>' + linkRows : ''}</div>
+                        <div class="data-value">${handleCell}${linkRows ? '<br>' + linkRows : ''}</div>
                     </div>`;
             });
 
@@ -2015,6 +2056,7 @@
                     if (key === "Platform") {
                         let safeValue = escapeHTML(value);
                         let faviconUrl = `https://icon.horse/icon/${safeValue}`;
+                        let profile = profileUrlFor(node.details);
                         html += `
                             <div class="data-group">
                                 <div class="data-label">${key}</div>
@@ -2023,6 +2065,9 @@
                                     ${safeValue}
                                 </div>
                             </div>`;
+                        if (profile) {
+                            html += `<div class="data-group"><div class="data-label">Profile</div><div class="data-value"><a href="${escapeHTML(profile)}" target="_blank" rel="noopener noreferrer" style="color: var(--accent); word-break: break-all;">${escapeHTML(profile)}</a></div></div>`;
+                        }
                     } else if (key === "Link" || key === "Links") {
                         let links = linksOf(node.details);
                         html += `<div class="data-group"><div class="data-label">${links.length > 1 ? 'Source links' : 'Source link'}</div><div class="data-value">`;
