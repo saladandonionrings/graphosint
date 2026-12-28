@@ -454,6 +454,8 @@
                     <option value="phone">Phone</option>
                     <option value="email">Email Address</option>
                     <option value="address">Physical Address</option>
+                    <option value="school">School</option>
+                    <option value="workplace">Workplace</option>
                     <option value="id">Username</option>
                     <option value="bank">Bank Information</option>
                     <option value="note">Note</option>
@@ -532,6 +534,18 @@
                 <div class="form-group" id="gaia-group" style="display: none;">
                     <label class="form-label">GAIA ID</label>
                     <input type="text" class="custom-input" id="nodeGaiaId" placeholder="ex: 109238471029384710293" autocomplete="off">
+                </div>
+            </div>
+            <div id="school-group" style="display: none;">
+                <div class="form-group">
+                    <label class="form-label">Address</label>
+                    <input type="text" class="custom-input" id="nodeSchoolAddress" placeholder="ex: 8 avenue de la Republique, 75011 Paris" autocomplete="off">
+                </div>
+            </div>
+            <div id="workplace-group" style="display: none;">
+                <div class="form-group">
+                    <label class="form-label">Address</label>
+                    <input type="text" class="custom-input" id="nodeWorkplaceAddress" placeholder="ex: 12 rue de l'Industrie, 69003 Lyon" autocomplete="off">
                 </div>
             </div>
             <div id="sites-group" style="display: none;">
@@ -819,6 +833,8 @@
             id:      { title: 'USERNAME', color: '#EC4899', path: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z' },
             ip:      { title: 'IP', color: '#0891B2', path: 'M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1zM7 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z' },
             bank:    { title: 'FINANCE', color: '#64748B', path: 'M20 4H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z' },
+            school:  { title: 'SCHOOL', color: '#6366F1', path: 'M5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82zM12 3 1 9l11 6 9-4.91V17h2V9L12 3z' },
+            workplace:{ title: 'WORKPLACE', color: '#92400E', path: 'M20 6h-4V4c0-1.11-.89-2-2-2h-4c-1.11 0-2 .89-2 2v2H4c-1.11 0-1.99.89-1.99 2L2 19c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-6 0h-4V4h4v2z' },
             note:    { title: 'NOTE', color: '#71717A', path: 'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zM16 18H8v-2h8v2zM16 14H8v-2h8v2zM13 9V3.5L18.5 9H13z' }
         };
 
@@ -895,12 +911,34 @@
                     if (edgeData.from === edgeData.to) {
                         showToast("Cannot link an entity to itself.", "error");
                         callback(null);
+                        return;
+                    }
+
+                    var from = accountsBehind(edgeData.from);
+                    var to = accountsBehind(edgeData.to);
+
+                    // A collapsed handle is a view of several accounts, and
+                    // the edge vis offers would point at a node the data does
+                    // not hold. Link every account behind it instead, and
+                    // leave the group collapsed.
+                    if (from.length > 1 || to.length > 1) {
+                        callback(null);
+                        var made = [];
+                        from.forEach(function(a) {
+                            to.forEach(function(b) {
+                                if (a !== b) made.push({ id: generateSafeUUID(), from: a, to: b });
+                            });
+                        });
+                        edges.add(made);
+                        applyUsernameGrouping();
+                        showToast(made.length + " links created, group kept.", "success");
                     } else {
                         callback(edgeData);
                         showToast("Link created.", "success");
-                        network.disableEditMode();
-                        document.getElementById('btn-link').classList.remove('active');
                     }
+
+                    network.disableEditMode();
+                    document.getElementById('btn-link').classList.remove('active');
                 }
             }
             
@@ -1698,7 +1736,16 @@
             nodeUsageAddress: 'Usage'
         } },
         email:   { group: 'email-group', fields: { nodeUsageEmail: 'Usage', nodeGaiaId: 'GAIA ID' } },
-        phone:   { group: 'phone-group', fields: { nodeUsagePhone: 'Usage' } }
+        phone:   { group: 'phone-group', fields: { nodeUsagePhone: 'Usage' } },
+        school:  { group: 'school-group', fields: { nodeSchoolAddress: 'Address' } },
+        workplace: { group: 'workplace-group', fields: { nodeWorkplaceAddress: 'Address' } }
+    };
+
+    // A classification whose value is a name, not a string to read literally.
+    const VALUE_LABELS = {
+        address:   { label: 'Street address', placeholder: 'ex: 12 rue des Lilas' },
+        school:    { label: 'School name', placeholder: 'ex: Lycee Victor Hugo' },
+        workplace: { label: 'Workplace name', placeholder: 'ex: Groupe NGE' }
     };
 
     // Which classifications carry a list of sites, and what it is called.
@@ -1742,9 +1789,9 @@
 
         syncGaiaField();
 
-        var isAddress = type === 'address';
-        document.getElementById('valueLabel').textContent = isAddress ? 'Street address' : 'Value';
-        document.getElementById('nodeValue').placeholder = isAddress ? 'ex: 12 rue des Lilas' : 'ex: johndoe1';
+        var wording = VALUE_LABELS[type];
+        document.getElementById('valueLabel').textContent = wording ? wording.label : 'Value';
+        document.getElementById('nodeValue').placeholder = wording ? wording.placeholder : 'ex: johndoe1';
     }
 
     // The detail entries typed into the active classification's extra fields.
@@ -2076,6 +2123,12 @@
     function openNodeModal() {
         rightClickPos = null; 
         openNodeModalAtPos(); 
+    }
+
+    // What an endpoint stands for: one entity, or every account behind a
+    // collapsed handle.
+    function accountsBehind(nodeId) {
+        return network.isCluster(nodeId) ? network.getNodesInCluster(nodeId) : [nodeId];
     }
 
     function toggleEdgeMode() {
@@ -3114,6 +3167,8 @@
         cert: 'cert', certificate: 'cert', ssl: 'cert', tls: 'cert',
         ip: 'ip', ipv4: 'ip', ipv6: 'ip',
         location: 'address', address: 'address', place: 'address', city: 'address', country: 'address',
+        school: 'school', university: 'school', college: 'school', education: 'school',
+        workplace: 'workplace', work: 'workplace', job: 'workplace',
         email: 'email', mail: 'email',
         phone: 'phone', tel: 'phone', msisdn: 'phone',
         username: 'id', user: 'id', handle: 'id', alias: 'id', account: 'id',

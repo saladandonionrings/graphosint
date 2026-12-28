@@ -7,7 +7,8 @@
 
 Link analysis tool for OSINT. Create, connect, and organize entities
 on an interactive graph in the browser. Works for people-centric cases
-(identities, accounts, emails, locations) and for corporate ones
+(identities, accounts, emails, locations, schools, workplaces) and
+for corporate ones
 (companies, domains, netblocks, servers, IPs, certificates).
 
 ## Features
@@ -25,7 +26,8 @@ for a domain, and so on. A tagged entity takes its newest tag's color.
 
 A classification can carry more than one value: an identity has a date
 of birth, a physical address has a second line, postal code, city and
-country, a username has its platform. Emails, phones and addresses are
+country, a school and a workplace each have a name, an address and a
+link. Emails, phones and addresses are
 marked as currently in use or former, and only the former ones are
 recorded as such. Any entity can hold several source links.
 
@@ -52,6 +54,9 @@ A username is entered once with every site it is on. Each site becomes
 its own account, so each keeps its own favicon, profile link and place
 in the graph, and they collapse under a single handle like any other
 accounts.
+
+Linking a collapsed handle to an entity links every account behind it,
+one edge each, and leaves the group collapsed.
 
 The same handle found on several sites is collapsed into one `@handle`
 node once the graph passes fifteen entities, since a dozen near
