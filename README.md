@@ -29,7 +29,18 @@ of birth, a physical address has a second line, postal code, city and
 country, a school and a workplace each have a name, an address, the
 years they cover and a link. Emails, phones and addresses are
 marked as currently in use or former, and only the former ones are
-recorded as such. Any entity can hold several source links.
+recorded as such. Any entity can hold several source links. The same page added twice,
+whatever its capitals or trailing slash, is kept once, and a link can
+be dropped from the entity panel without reopening the form.
+
+Creating an entity never removes one. A value that already exists is
+pointed out and both are kept; merging two is deliberate, from the
+right click menu with both selected.
+
+The session is kept in the browser's IndexedDB, which holds a case
+with photos. Local storage, which it replaced, stops at about five
+megabytes and failed by silently keeping the last version that fit, so
+anything added after that point was lost on reload.
 
 An email also records the sites the address is registered on, each
 with the page it was found through, and a Google address gets a GAIA

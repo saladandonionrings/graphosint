@@ -1,0 +1,34 @@
+# Keeping the bot running. Copy to /etc/systemd/system/, edit the three
+# paths and the user, then:
+#   systemctl daemon-reload && systemctl enable --now graphosint-bot
+#
+# The token goes in an environment file readable only by root, never in
+# this unit: systemctl show would print it.
+#   install -m 600 /dev/null /etc/graphosint-bot.env
+#   echo DISCORD_TOKEN=... >> /etc/graphosint-bot.env
+
+[Unit]
+Description=GraphOSINT Discord bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=graphosint
+WorkingDirectory=/opt/graphosint/bot
+EnvironmentFile=/etc/graphosint-bot.env
+Environment=GRAPHOSINT_DATA=/var/lib/graphosint
+ExecStart=/usr/bin/python3 bot.py
+Restart=on-failure
+RestartSec=10
+
+# The bot reads cases and talks to Discord. Nothing else.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+StateDirectory=graphosint
+StateDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

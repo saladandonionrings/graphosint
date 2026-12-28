@@ -13,6 +13,14 @@
         /* A shared copy is read-only: everything that writes to the case
            is gone from it, not just disabled. */
         html.viewer [data-editing] { display: none !important; }
+        .link-line { display: flex; align-items: flex-start; gap: 6px; }
+        .link-line + .link-line { margin-top: 6px; }
+        .link-line > a, .link-line > span { flex: 1; min-width: 0; }
+        .row-drop {
+            flex: 0 0 auto; background: none; border: none; cursor: pointer;
+            color: var(--text-muted); padding: 0 2px; line-height: 1; font-size: 0.8rem;
+        }
+        .row-drop:hover { color: var(--danger, #EF4444); }
         .case-title {
             font-size: 12px; color: var(--text-dim); letter-spacing: 0.04em;
             white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px;
@@ -745,14 +753,18 @@
         toast.appendChild(icon);
 
         const span = document.createElement('span');
-        span.textContent = `Probable duplicate: "${existingValue}" already exists.`;
+        span.textContent = `"${existingValue}" already exists. Both were kept.`;
         toast.appendChild(span);
 
+        // Creating an entity never removes one. Merging is deliberate:
+        // select both and choose it from the right click menu.
         const btn = document.createElement('button');
         btn.className = 'toast-action-btn';
-        btn.textContent = 'Merge';
+        btn.textContent = 'Show';
         btn.addEventListener('click', function() {
-            mergeNodes(existingId, newId);
+            network.selectNodes([existingId]);
+            network.focus(existingId, { scale: 1, animation: { duration: 500 } });
+            openSidebarFor(existingId);
             dismissToast(toast);
         });
         toast.appendChild(btn);
@@ -1068,32 +1080,51 @@
                 setTimeout(function() {
                     showToast(nodes.length + " entities, read-only copy.", "info");
                 }, 500);
+                finishStartup();
             } else {
-                var savedSession = localStorage.getItem('GraphOSINT_Autosave');
-                if (savedSession) {
-                    try {
-                        var parsed = JSON.parse(savedSession);
-                        if (parsed.nodes && parsed.nodes.length > 0) {
-                            nodes.add(parsed.nodes);
-                            edges.add(parsed.edges || []);
-                            setTimeout(() => showToast("Previous session restored.", "info"), 500);
-                        }
-                    } catch (err) {
-                        console.error("Corrupted autosave", err);
+                // Reading the session is a trip to the database, so the rest
+                // of the startup waits for it rather than running on an
+                // empty graph.
+                readSession().then(function(saved) {
+                    if (saved && saved.nodes && saved.nodes.length) {
+                        restoreSession(saved);
+                        setTimeout(() => showToast("Previous session restored.", "info"), 500);
                     }
+                    finishStartup();
+                }).catch(function(err) {
+                    console.error("Could not read the saved session", err);
+                    showToast("Could not read the saved session.", "error");
+                    finishStartup();
+                });
+            }
+
+            function restoreSession(saved) {
+                // Putting the case back is not a change to it: it belongs in
+                // neither the undo history nor a fresh save.
+                isHoverEffect = true;
+                try {
+                    nodes.add(saved.nodes);
+                    edges.add(saved.edges || []);
+                } catch (err) {
+                    console.error("Corrupted session", err);
+                    showToast("Part of the saved session could not be read.", "error");
+                } finally {
+                    isHoverEffect = false;
                 }
             }
 
-            // Restored nodes may carry a font color baked in under a
-            // different theme; resync them to the theme active right now.
-            applyFontTheme();
-            refreshNodeIcons();
+            function finishStartup() {
+                // Restored nodes may carry a font color baked in under a
+                // different theme; resync them to the theme active right now.
+                applyFontTheme();
+                refreshNodeIcons();
 
-            // A restored session may hold nodes the solver never pinned.
-            settleLayoutSoon();
+                // A restored session may hold nodes the solver never pinned.
+                settleLayoutSoon();
 
-            // Take an initial "snapshot" right after startup
-            setTimeout(saveSnapshot, 200);
+                // Take an initial "snapshot" right after startup
+                setTimeout(saveSnapshot, 200);
+            }
 
             // === SAVE AND HISTORY TRIGGERS ===
             function handleGraphMutation() {
@@ -1874,7 +1905,8 @@
     function addLinkFromInput() {
         var input = document.getElementById('nodeLink');
         var value = input.value.trim();
-        if (!value || modalLinks.includes(value)) { input.value = ''; return; }
+        var known = modalLinks.some(function(link) { return linkKey(link) === linkKey(value); });
+        if (!value || known) { input.value = ''; return; }
         modalLinks.push(value);
         input.value = '';
         renderLinkList();
@@ -1888,8 +1920,24 @@
 
     // Links already held by an entity, old single-link data included.
     function linksOf(details) {
-        if (Array.isArray(details.Links)) return details.Links.map(String);
-        return details.Link ? [String(details.Link)] : [];
+        var raw = Array.isArray(details.Links) ? details.Links.map(String) : (details.Link ? [String(details.Link)] : []);
+        return dedupeLinks(raw);
+    }
+
+    // The same page found twice is one source, whatever the capitals or a
+    // trailing slash say.
+    function linkKey(link) {
+        return String(link).trim().toLowerCase().replace(/\/+$/, '');
+    }
+
+    function dedupeLinks(links) {
+        var seen = {};
+        return links.filter(function(link) {
+            var key = linkKey(link);
+            if (!key || seen[key]) return false;
+            seen[key] = true;
+            return true;
+        });
     }
 
     // --- SITES ---
@@ -2066,8 +2114,7 @@
         if(sourceNode.details && targetNode.details) {
             // Source links are a list, so the two lists join instead of one
             // of them being filed away as the old value.
-            var mergedLinks = linksOf(targetNode.details)
-                .concat(linksOf(sourceNode.details).filter(l => !linksOf(targetNode.details).includes(l)));
+            var mergedLinks = dedupeLinks(linksOf(targetNode.details).concat(linksOf(sourceNode.details)));
 
             var mergedSites = sitesOf(targetNode.details);
             sitesOf(sourceNode.details).forEach(function(entry) {
@@ -2250,10 +2297,10 @@
 
             var center = rightClickPos ? rightClickPos : network.getViewPosition();
             var nodeData = buildNodeData(type, value, platform, readTypeFields(type));
-            if (modalLinks.length) nodeData.details["Links"] = modalLinks.slice();
-            if (type === 'id' && modalSites.length && modalSites[0].link) {
-                nodeData.details["Links"] = (nodeData.details["Links"] || []).concat([modalSites[0].link]);
-            }
+            var ownLinks = modalLinks.slice();
+            if (type === 'id' && modalSites.length && modalSites[0].link) ownLinks.push(modalSites[0].link);
+            ownLinks = dedupeLinks(ownLinks);
+            if (ownLinks.length) nodeData.details["Links"] = ownLinks;
             if (type === 'email' && modalSites.length) nodeData.details["Registered On"] = modalSites.slice();
 
             if (editingNodeId) {
@@ -2288,9 +2335,8 @@
                 sibling.y = center.y + Math.sin(angle) * 190;
                 sibling.tags = [];
                 sibling.photos = [];
-                if (modalLinks.length || entry.link) {
-                    sibling.details["Links"] = modalLinks.concat(entry.link ? [entry.link] : []);
-                }
+                var siblingLinks = dedupeLinks(modalLinks.concat(entry.link ? [entry.link] : []));
+                if (siblingLinks.length) sibling.details["Links"] = siblingLinks;
                 return sibling;
             });
             nodes.add(created);
@@ -2391,10 +2437,14 @@
                         html += `<div class="data-group"><div class="data-label">${links.length > 1 ? 'Source links' : 'Source link'}</div><div class="data-value">`;
                         html += links.map(function(link) {
                             let safeLink = escapeHTML(link);
-                            return isSafeHttpUrl(link)
+                            let body = isSafeHttpUrl(link)
                                 ? `<a href="${safeLink}" target="_blank" rel="noopener noreferrer" style="color: var(--accent); word-break: break-all;">${safeLink}</a>`
                                 : `<span style="word-break: break-all;">${safeLink}</span>`;
-                        }).join('<br>');
+                            // Dropping a link is a one click job: reopening
+                            // the whole form to remove one row is not.
+                            let drop = viewerMode ? '' : `<button type="button" class="row-drop" title="Remove this link" data-drop-link="${escapeHTML(linkKey(link))}"><i class="ph ph-x"></i></button>`;
+                            return `<div class="link-line">${body}${drop}</div>`;
+                        }).join('');
                         html += `</div></div>`;
                     } else if (key === "GAIA ID") {
                         let safeValue = escapeHTML(value);
@@ -2448,10 +2498,31 @@
             renderTagsSection(node);
             renderPhotosSection(node);
 
+            content.querySelectorAll('[data-drop-link]').forEach(function(button) {
+                button.addEventListener('click', function() {
+                    removeLinkFromNode(node.id, button.getAttribute('data-drop-link'));
+                });
+            });
+
             var notesField = document.getElementById('node-notes');
             if (notesField && !viewerMode) {
                 notesField.addEventListener('keyup', function() { saveNodeNotes(node.id); });
             }
+        }
+
+        function removeLinkFromNode(nodeId, key) {
+            var node = nodes.get(nodeId);
+            if (!node || !node.details) return;
+
+            var kept = linksOf(node.details).filter(function(link) { return linkKey(link) !== key; });
+            var details = Object.assign({}, node.details);
+            delete details.Link;
+            if (kept.length) details.Links = kept;
+            else delete details.Links;
+
+            nodes.update({ id: nodeId, details: details });
+            openSidebar(nodes.get(nodeId));
+            showToast("Link removed.", "success");
         }
 
         // --- TAGS ---
@@ -2674,9 +2745,86 @@
             }
         }
     // --- AUTOSAVE SYSTEM (LOCALSTORAGE) ---
+        // --- WHERE THE SESSION IS KEPT ---
+        // Local storage holds about five megabytes, which a case with a
+        // handful of photos passes. Worse, it fails by keeping the last
+        // version that fit, so everything saved after that point was lost
+        // on reload: links, positions, entities. IndexedDB holds orders of
+        // magnitude more, and a case saved by an older version is moved
+        // across the first time it is read.
+        var SESSION_DB = 'GraphOSINT';
+        var SESSION_STORE = 'session';
+        var SESSION_ROW = 'autosave';
+        var LEGACY_SESSION_KEY = 'GraphOSINT_Autosave';
+
+        function openSessionStore() {
+            return new Promise(function(resolve, reject) {
+                if (!window.indexedDB) { reject(new Error("this browser has no IndexedDB")); return; }
+                var request = indexedDB.open(SESSION_DB, 1);
+                request.onupgradeneeded = function() { request.result.createObjectStore(SESSION_STORE); };
+                request.onsuccess = function() { resolve(request.result); };
+                request.onerror = function() { reject(request.error); };
+                request.onblocked = function() { reject(new Error("another tab is holding the saved session")); };
+            });
+        }
+
+        function sessionWork(mode, work) {
+            return openSessionStore().then(function(db) {
+                return new Promise(function(resolve, reject) {
+                    var transaction = db.transaction(SESSION_STORE, mode);
+                    var request = work(transaction.objectStore(SESSION_STORE));
+                    transaction.oncomplete = function() { db.close(); resolve(request ? request.result : null); };
+                    transaction.onabort = transaction.onerror = function() {
+                        db.close();
+                        reject(transaction.error || (request && request.error) || new Error("the browser refused to store the case"));
+                    };
+                });
+            });
+        }
+
+        function writeSession(backup) {
+            return sessionWork('readwrite', function(store) { return store.put(backup, SESSION_ROW); });
+        }
+
+        function readSession() {
+            return sessionWork('readonly', function(store) { return store.get(SESSION_ROW); })
+                .then(function(found) {
+                    if (found && found.nodes && found.nodes.length) return found;
+                    return adoptLegacySession();
+                });
+        }
+
+        function adoptLegacySession() {
+            var legacy = localStorage.getItem(LEGACY_SESSION_KEY);
+            if (!legacy) return null;
+            var parsed;
+            try { parsed = JSON.parse(legacy); } catch (err) { return null; }
+            if (!parsed || !parsed.nodes || !parsed.nodes.length) return null;
+            return writeSession(parsed)
+                .then(function() { localStorage.removeItem(LEGACY_SESSION_KEY); return parsed; })
+                .catch(function() { return parsed; });
+        }
+
+        function clearSession() {
+            localStorage.removeItem(LEGACY_SESSION_KEY);
+            return sessionWork('readwrite', function(store) { return store.delete(SESSION_ROW); })
+                .catch(function(err) { console.error("Could not clear the saved session", err); });
+        }
+
+        // Saving on every single change would write the whole case per
+        // keystroke; a short pause collapses a burst into one write.
+        var autoSaveTimer = null;
+        var autoSaveFailed = false;
+
         function autoSaveGraph() {
             if (!network || viewerMode) return;
-            
+            clearTimeout(autoSaveTimer);
+            autoSaveTimer = setTimeout(writeSessionNow, 400);
+        }
+
+        function writeSessionNow() {
+            if (!network || viewerMode) return;
+
             var currentPositions = network.getPositions();
             var nodesData = nodes.get().map(n => {
                 if (currentPositions[n.id]) {
@@ -2685,14 +2833,17 @@
                 }
                 return n;
             });
-            
-            var backup = { nodes: nodesData, edges: edges.get() };
-            try {
-                localStorage.setItem('GraphOSINT_Autosave', JSON.stringify(backup));
-            } catch (err) {
+
+            writeSession({ nodes: nodesData, edges: edges.get() }).then(function() {
+                autoSaveFailed = false;
+            }).catch(function(err) {
                 console.error("Autosave failed", err);
-                showToast("Autosave failed: local storage is full. Export a JSON backup.", "error");
-            }
+                // Said once, not on every change, so the warning is not lost
+                // in a stream of identical toasts.
+                if (autoSaveFailed) return;
+                autoSaveFailed = true;
+                showToast("Autosave failed, this case is not being kept. Save a JSON backup now.", "error");
+            });
         }
         // --- TIME MACHINE (UNDO / REDO) ---
         var historyStack = [];
@@ -2780,15 +2931,14 @@
         });
 
     function closeSidebar() { document.getElementById('sidebar').classList.remove('active'); }
-    function clearGraph() { 
-            if(confirm("Clear the entire workspace and delete the autosave?")) { 
-                nodes.clear(); 
-                edges.clear(); 
-                closeSidebar(); 
-                localStorage.removeItem('GraphOSINT_Autosave'); 
-                
+    function clearGraph() {
+            if (confirm("Clear the entire workspace and delete the autosave?")) {
+                nodes.clear();
+                edges.clear();
+                closeSidebar();
+                clearSession();
                 showToast("Workspace and memory reset.", "success");
-            } 
+            }
         }
 
     // The network canvas itself has a transparent background (the dark
