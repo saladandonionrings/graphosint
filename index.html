@@ -447,9 +447,7 @@
                     <option value="note">Note</option>
                 </select>
 
-            <div class="form-group" id="platform-group" style="display: none;">
-                <label class="form-label">Platform (ex: twitter.com)</label>
-                <input type="text" class="custom-input" id="nodePlatform" list="platformOptions" placeholder="Domain for logo..." autocomplete="off">
+            <div style="display: none;">
                 <datalist id="platformOptions">
                     <option value="x.com">
                     <option value="facebook.com">
@@ -523,14 +521,16 @@
                     <label class="form-label">GAIA ID</label>
                     <input type="text" class="custom-input" id="nodeGaiaId" placeholder="ex: 109238471029384710293" autocomplete="off">
                 </div>
+            </div>
+            <div id="sites-group" style="display: none;">
                 <div class="form-group">
-                    <label class="form-label">Registered on</label>
-                    <div id="registration-list" class="link-list"></div>
+                    <label class="form-label" id="sitesLabel">Sites</label>
+                    <div id="site-list" class="link-list"></div>
                     <div class="form-row" style="margin-bottom: 6px;">
-                        <input type="text" class="custom-input" id="nodeRegistrationSite" list="platformOptions" placeholder="site" autocomplete="off">
-                        <input type="text" class="custom-input" id="nodeRegistrationLink" placeholder="link (optional)" autocomplete="off">
+                        <input type="text" class="custom-input" id="nodeSite" list="platformOptions" placeholder="site" autocomplete="off">
+                        <input type="text" class="custom-input" id="nodeSiteLink" placeholder="link (optional)" autocomplete="off">
                     </div>
-                    <button type="button" class="btn-modal btn-confirm" style="width: 100%;" onclick="addRegistrationFromInputs()">Add site</button>
+                    <button type="button" class="btn-modal btn-confirm" style="width: 100%;" onclick="addSiteFromInputs()">Add site</button>
                 </div>
             </div>
             <div id="phone-group" style="display: none;">
@@ -734,11 +734,17 @@
         var type = node.details.TypeKey;
         var raw = (node.details["Raw Data"] || "").trim().toLowerCase();
         if (!raw) return;
+        var platform = String(node.details.Platform || '').trim().toLowerCase();
 
         var match = nodes.get().find(function(n) {
-            return n.id !== nodeId && n.details &&
-                n.details.TypeKey === type &&
-                (n.details["Raw Data"] || "").trim().toLowerCase() === raw;
+            if (n.id === nodeId || !n.details) return false;
+            if (n.details.TypeKey !== type) return false;
+            if ((n.details["Raw Data"] || "").trim().toLowerCase() !== raw) return false;
+            // The same handle on another site is a second account, not a
+            // duplicate: that is what grouping is for, and merging the two
+            // would destroy one of them.
+            if (type === 'id') return String(n.details.Platform || '').trim().toLowerCase() === platform;
+            return true;
         });
 
         if (match) showDuplicateToast(match.id, nodeId, match.details["Raw Data"]);
@@ -1360,17 +1366,58 @@
         }, LAYOUT_SETTLE_DELAY);
     }
 
+    // Nothing may sit on top of anything else. Pairs closer than this are
+    // pushed apart, a few passes being enough to settle a whole pile since
+    // each pass only has to undo what the one before could not.
+    var MIN_NODE_DISTANCE = 170;
+
+    function separateOverlaps(placed) {
+        // Entities on the exact same point have no direction to be pushed
+        // apart in, so they are seeded on a small spiral first.
+        var occupied = {};
+        placed.forEach(function(p, index) {
+            var key = Math.round(p.x) + ',' + Math.round(p.y);
+            if (!occupied[key]) { occupied[key] = 1; return; }
+            var angle = index * 2.39996;
+            var radius = MIN_NODE_DISTANCE * 0.6 * Math.sqrt(occupied[key]);
+            p.x += Math.cos(angle) * radius;
+            p.y += Math.sin(angle) * radius;
+            occupied[key]++;
+        });
+
+        for (var pass = 0; pass < 20; pass++) {
+            var moved = false;
+            for (var i = 0; i < placed.length; i++) {
+                for (var j = i + 1; j < placed.length; j++) {
+                    var a = placed[i], b = placed[j];
+                    var dx = b.x - a.x, dy = b.y - a.y;
+                    var distance = Math.hypot(dx, dy);
+                    if (distance >= MIN_NODE_DISTANCE) continue;
+
+                    if (distance < 0.01) { dx = Math.cos(i + j); dy = Math.sin(i + j); distance = 1; }
+                    var push = (MIN_NODE_DISTANCE - distance) / 2;
+                    var ux = dx / distance, uy = dy / distance;
+                    a.x -= ux * push; a.y -= uy * push;
+                    b.x += ux * push; b.y += uy * push;
+                    moved = true;
+                }
+            }
+            if (!moved) break;
+        }
+        return placed;
+    }
+
     function freezeLayout() {
         if (!network || nodes.length === 0) return;
         var positions = network.getPositions();
-        var pinned = nodes.get()
+        var placed = separateOverlaps(nodes.get()
             .filter(n => positions[n.id])
-            .map(n => ({ id: n.id, x: Math.round(positions[n.id].x), y: Math.round(positions[n.id].y), physics: false }));
+            .map(n => ({ id: n.id, x: positions[n.id].x, y: positions[n.id].y })));
 
         // Pinning is not a content change: keep it out of undo and autosave,
         // and out of the mutation handler that would schedule another pass.
         isHoverEffect = true;
-        nodes.update(pinned);
+        nodes.update(placed.map(p => ({ id: p.id, x: Math.round(p.x), y: Math.round(p.y), physics: false })));
         isHoverEffect = false;
         network.stopSimulation();
     }
@@ -1479,6 +1526,7 @@
         if (nodes.length === 0) { showToast("Nothing to group.", "error"); return; }
         usernameGroupChoice = !usernameGroupingOn();
         applyUsernameGrouping();
+        if (!usernameGroupChoice) requestAnimationFrame(freezeLayout);
         if (usernameGroupChoice && usernameClusterIds.length === 0) {
             showToast("No handle is used on more than one site.", "info");
             return;
@@ -1619,8 +1667,13 @@
             nodeUsageAddress: 'Usage'
         } },
         email:   { group: 'email-group', fields: { nodeUsageEmail: 'Usage', nodeGaiaId: 'GAIA ID' } },
-        phone:   { group: 'phone-group', fields: { nodeUsagePhone: 'Usage' } },
-        id:      { group: 'platform-group', fields: { nodePlatform: 'Platform' } }
+        phone:   { group: 'phone-group', fields: { nodeUsagePhone: 'Usage' } }
+    };
+
+    // Which classifications carry a list of sites, and what it is called.
+    const SITE_LIST_LABELS = {
+        email: 'Registered on',
+        id: 'Sites this handle is on'
     };
 
     // A field is either an input addressed by id, or a radio group addressed
@@ -1651,7 +1704,11 @@
             if (!active) Object.keys(spec.fields).forEach(id => writeField(id, ''));
         });
 
-        if (type !== 'email' && modalRegistrations.length) setModalRegistrations([]);
+        var siteLabel = SITE_LIST_LABELS[type];
+        document.getElementById('sites-group').style.display = siteLabel ? 'block' : 'none';
+        if (siteLabel) document.getElementById('sitesLabel').textContent = siteLabel;
+        else if (modalSites.length) setModalSites([]);
+
         syncGaiaField();
 
         var isAddress = type === 'address';
@@ -1743,23 +1800,29 @@
         return details.Link ? [String(details.Link)] : [];
     }
 
-    // --- WHERE AN EMAIL IS REGISTERED ---
-    // Which sites an address has an account on, each with the page that
-    // showed it. Unlike a handle, an email gives no profile URL to derive,
-    // so the link is whatever was found.
-    var modalRegistrations = [];
+    // --- SITES ---
+    // The list of sites behind an entity. An email keeps them as its own
+    // detail, since an address has no profile page to point at; a handle
+    // turns each one into its own account, which is what the rest of the
+    // app already knows how to group, link and open a profile for.
+    var modalSites = [];
 
-    function registrationsOf(details) {
-        if (!details || !Array.isArray(details["Registered On"])) return [];
+    function sitesOf(details) {
+        if (!details) return [];
+        // A handle holds its one site as the platform it is an account on.
+        if (details.TypeKey === 'id') {
+            return details.Platform ? [{ site: String(details.Platform), link: '' }] : [];
+        }
+        if (!Array.isArray(details["Registered On"])) return [];
         return details["Registered On"]
             .filter(entry => entry && entry.site)
             .map(entry => ({ site: String(entry.site), link: entry.link ? String(entry.link) : '' }));
     }
 
-    function renderRegistrationList() {
-        var list = document.getElementById('registration-list');
+    function renderSiteList() {
+        var list = document.getElementById('site-list');
         list.replaceChildren();
-        modalRegistrations.forEach(function(entry, index) {
+        modalSites.forEach(function(entry, index) {
             var row = document.createElement('div');
             row.className = 'link-row';
             var text = document.createElement('span');
@@ -1769,8 +1832,8 @@
             remove.type = 'button';
             remove.innerHTML = '<i class="ph ph-x"></i>';
             remove.addEventListener('click', function() {
-                modalRegistrations.splice(index, 1);
-                renderRegistrationList();
+                modalSites.splice(index, 1);
+                renderSiteList();
             });
             row.appendChild(text);
             row.appendChild(remove);
@@ -1778,31 +1841,31 @@
         });
     }
 
-    function addRegistrationFromInputs() {
-        var siteInput = document.getElementById('nodeRegistrationSite');
-        var linkInput = document.getElementById('nodeRegistrationLink');
+    function addSiteFromInputs() {
+        var siteInput = document.getElementById('nodeSite');
+        var linkInput = document.getElementById('nodeSiteLink');
         var site = siteInput.value.trim();
         if (!site) { linkInput.value = ''; return; }
-        if (!modalRegistrations.some(e => e.site.toLowerCase() === site.toLowerCase())) {
-            modalRegistrations.push({ site: site, link: linkInput.value.trim() });
+        if (!modalSites.some(e => e.site.toLowerCase() === site.toLowerCase())) {
+            modalSites.push({ site: site, link: linkInput.value.trim() });
         }
         siteInput.value = '';
         linkInput.value = '';
-        renderRegistrationList();
+        renderSiteList();
     }
 
-    function setModalRegistrations(entries) {
-        modalRegistrations = entries.map(e => ({ site: e.site, link: e.link }));
-        document.getElementById('nodeRegistrationSite').value = '';
-        document.getElementById('nodeRegistrationLink').value = '';
-        renderRegistrationList();
+    function setModalSites(entries) {
+        modalSites = entries.map(e => ({ site: e.site, link: e.link }));
+        document.getElementById('nodeSite').value = '';
+        document.getElementById('nodeSiteLink').value = '';
+        renderSiteList();
     }
 
-    ['nodeRegistrationSite', 'nodeRegistrationLink'].forEach(function(id) {
+    ['nodeSite', 'nodeSiteLink'].forEach(function(id) {
         document.getElementById(id).addEventListener('keydown', function(e) {
             if (e.key !== 'Enter') return;
             e.preventDefault();
-            addRegistrationFromInputs();
+            addSiteFromInputs();
         });
     });
 
@@ -1840,7 +1903,7 @@
         document.getElementById('nodeType').value = 'person';
         document.getElementById('nodeValue').value = '';
         setModalLinks([]);
-        setModalRegistrations([]);
+        setModalSites([]);
         typeChosenByHand = false;
         syncTypeFields();
         document.getElementById('nodeModal').style.display = 'flex';
@@ -1877,12 +1940,22 @@
     function mergeNodes(targetId, sourceId) {
         document.getElementById('contextMenu').style.display = 'none';
 
+        // A grouped handle is a view of several accounts, not an entity:
+        // merging it would take the whole group with it.
+        if (network.isCluster(targetId) || network.isCluster(sourceId)) {
+            showToast("Expand the group before merging its accounts.", "error");
+            return;
+        }
+
         var connectedEdges = network.getConnectedEdges(sourceId);
         var newEdges = [];
 
         connectedEdges.forEach(function(edgeId) {
             var edge = edges.get(edgeId);
-            
+            // A collapsed group shows edges of its own that the data does
+            // not hold.
+            if (!edge) return;
+
             if ((edge.from === targetId && edge.to === sourceId) || (edge.from === sourceId && edge.to === targetId)) {
                 return;
             }
@@ -1904,8 +1977,8 @@
             var mergedLinks = linksOf(targetNode.details)
                 .concat(linksOf(sourceNode.details).filter(l => !linksOf(targetNode.details).includes(l)));
 
-            var mergedSites = registrationsOf(targetNode.details);
-            registrationsOf(sourceNode.details).forEach(function(entry) {
+            var mergedSites = sitesOf(targetNode.details);
+            sitesOf(sourceNode.details).forEach(function(entry) {
                 if (!mergedSites.some(e => e.site.toLowerCase() === entry.site.toLowerCase())) mergedSites.push(entry);
             });
 
@@ -1921,7 +1994,11 @@
 
             delete targetNode.details.Link;
             if (mergedLinks.length) targetNode.details.Links = mergedLinks;
-            if (mergedSites.length) targetNode.details["Registered On"] = mergedSites;
+            // A handle keeps its single platform; only an address carries a
+            // list of sites it is registered on.
+            if (mergedSites.length && targetNode.details.TypeKey !== 'id') {
+                targetNode.details["Registered On"] = mergedSites;
+            }
 
             var mergedTags = (targetNode.tags || []).slice();
             (sourceNode.tags || []).forEach(function(tag) {
@@ -1955,7 +2032,7 @@
         document.getElementById('nodeType').value = type;
         document.getElementById('nodeValue').value = node.details["Raw Data"] || '';
         setModalLinks(linksOf(node.details));
-        setModalRegistrations(registrationsOf(node.details));
+        setModalSites(sitesOf(node.details));
         // The entity already has a type: detection must not override it.
         typeChosenByHand = true;
         syncTypeFields();
@@ -2061,19 +2138,25 @@
     function saveNewNode() {
             var type = document.getElementById('nodeType').value;
             var value = document.getElementById('nodeValue').value.trim();
-            var platformInput = document.getElementById('nodePlatform');
-            var platform = platformInput ? platformInput.value.trim() : '';
-            // A link typed but not added yet still counts: nobody expects to
-            // lose it for not pressing the button.
+            // Anything typed but not added yet still counts: nobody expects
+            // to lose it for not pressing the button.
             addLinkFromInput();
-            if (type === 'email') addRegistrationFromInputs();
+            if (SITE_LIST_LABELS[type]) addSiteFromInputs();
 
             if (!value) { showToast("Please enter a value.", "error"); return; }
+
+            // A handle lives on one site per entity, so the first site is
+            // this one's and the rest become accounts of their own.
+            var platform = type === 'id' && modalSites.length ? modalSites[0].site : '';
+            var extraSites = type === 'id' ? modalSites.slice(1) : [];
 
             var center = rightClickPos ? rightClickPos : network.getViewPosition();
             var nodeData = buildNodeData(type, value, platform, readTypeFields(type));
             if (modalLinks.length) nodeData.details["Links"] = modalLinks.slice();
-            if (type === 'email' && modalRegistrations.length) nodeData.details["Registered On"] = modalRegistrations.slice();
+            if (type === 'id' && modalSites.length && modalSites[0].link) {
+                nodeData.details["Links"] = (nodeData.details["Links"] || []).concat([modalSites[0].link]);
+            }
+            if (type === 'email' && modalSites.length) nodeData.details["Registered On"] = modalSites.slice();
 
             if (editingNodeId) {
                 nodeData.id = editingNodeId;
@@ -2091,7 +2174,29 @@
                 checkDuplicateFor(nodeData.id);
             }
 
+            if (extraSites.length) addSiblingAccounts(value, extraSites, center);
             closeNodeModal();
+        }
+
+        // One account per site, so each keeps its own favicon, profile link
+        // and place in the graph, and they collapse under one handle like
+        // any other accounts do.
+        function addSiblingAccounts(handle, sites, center) {
+            var created = sites.map(function(entry, index) {
+                var sibling = buildNodeData('id', handle, entry.site, readTypeFields('id'));
+                sibling.id = generateSafeUUID();
+                var angle = (index + 1) * 2.39996;
+                sibling.x = center.x + Math.cos(angle) * 190;
+                sibling.y = center.y + Math.sin(angle) * 190;
+                sibling.tags = [];
+                sibling.photos = [];
+                if (modalLinks.length || entry.link) {
+                    sibling.details["Links"] = modalLinks.concat(entry.link ? [entry.link] : []);
+                }
+                return sibling;
+            });
+            nodes.add(created);
+            showToast(`${created.length} more account(s) created for ${handle}.`, "success");
         }
 
         // --- SIDEBAR (Notes & Properties) ---
@@ -2139,6 +2244,9 @@
             if (!network.isCluster(clusterId)) return;
             openUsernameCluster(clusterId);
             usernameClusterIds = usernameClusterIds.filter(id => id !== clusterId);
+            // The accounts come back where they were pinned, which another
+            // entity may have taken in the meantime.
+            requestAnimationFrame(freezeLayout);
             closeSidebar();
         }
 
@@ -2199,7 +2307,7 @@
                         if (maps) html += `<br><a href="${maps}" target="_blank" rel="noopener noreferrer" style="color: var(--accent); word-break: break-all; font-size: 0.75rem;">${maps}</a>`;
                         html += `</div></div>`;
                     } else if (key === "Registered On") {
-                        let entries = registrationsOf(node.details);
+                        let entries = sitesOf(node.details);
                         html += `<div class="data-group"><div class="data-label">Registered on (${entries.length})</div>`;
                         html += entries.map(function(entry) {
                             let safeSite = escapeHTML(entry.site);
@@ -2740,7 +2848,7 @@
                 csvField((n.tags || []).map(t => t.text).join(' ')),
                 csvField(degree[n.id] || 0),
                 csvField(linksOf(details).join(' ')),
-                csvField(registrationsOf(details).map(e => e.site).join(' ')),
+                csvField(sitesOf(details).map(e => e.site).join(' ')),
                 csvField(details.Notes || '')
             ].join(','));
         });

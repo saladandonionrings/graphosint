@@ -32,6 +32,11 @@ An email also records the sites the address is registered on, each
 with the page it was found through, and a Google address gets a GAIA
 ID field whose Maps contributions page is linked from the panel.
 
+A username is entered once with every site it is on. Each site becomes
+its own account, so each keeps its own favicon, profile link and place
+in the graph, and they collapse under a single handle like any other
+accounts.
+
 The same handle found on several sites is collapsed into one `@handle`
 node once the graph passes fifteen entities, since a dozen near
 identical nodes is unreadable. Clicking it lists every account behind
@@ -51,6 +56,10 @@ Typing a value picks the type on its own: `+33 6 ...` is a phone,
 `CN=...` a certificate. Choosing a type by hand turns the detection
 off for that entity. The same detection fills in unknown or missing
 types on CSV and case imports.
+
+Once the layout settles it is pinned, and no two entities are left
+sitting on top of each other: anything closer than a node's width is
+pushed apart, including entities created on the same spot.
 
 Imported cases are laid out as a radial tree around their target, with
 ring spacing derived from how many nodes sit on each ring, so a large
