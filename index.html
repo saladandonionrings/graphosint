@@ -519,6 +519,19 @@
                         <label><input type="radio" name="nodeUsageEmail" value="Former (no longer assigned)"> Former</label>
                     </div>
                 </div>
+                <div class="form-group" id="gaia-group" style="display: none;">
+                    <label class="form-label">GAIA ID</label>
+                    <input type="text" class="custom-input" id="nodeGaiaId" placeholder="ex: 109238471029384710293" autocomplete="off">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Registered on</label>
+                    <div id="registration-list" class="link-list"></div>
+                    <div class="form-row" style="margin-bottom: 6px;">
+                        <input type="text" class="custom-input" id="nodeRegistrationSite" list="platformOptions" placeholder="site" autocomplete="off">
+                        <input type="text" class="custom-input" id="nodeRegistrationLink" placeholder="link (optional)" autocomplete="off">
+                    </div>
+                    <button type="button" class="btn-modal btn-confirm" style="width: 100%;" onclick="addRegistrationFromInputs()">Add site</button>
+                </div>
             </div>
             <div id="phone-group" style="display: none;">
                 <div class="form-group">
@@ -579,12 +592,16 @@
             return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace(/\n/g, '').replace(/\s+/g, ' '));
         }
 
-        // A typographic mark rather than a drawn glyph, for the "@" a grouped
-        // handle is shown as.
-        function createGlyphUrl(text, color) {
+        // The badge a collapsed handle is drawn as: the @ in the label color
+        // on a chip tinted with the username color, backed by a second card
+        // so it reads as a stack of accounts. The glyph keeps room around it,
+        // so it cannot be clipped by whatever monospace font is installed.
+        function createGroupIconUrl(tint, glyphColor) {
             const svg = `
-            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="128" height="128">
-                <text x="12" y="13" text-anchor="middle" dominant-baseline="central" font-family="monospace" font-size="24" font-weight="700" fill="${color}">${text}</text>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="128" height="128">
+                <rect x="5" y="2" width="24" height="24" rx="7" fill="none" stroke="${tint}" stroke-opacity="0.3" stroke-width="1.2"/>
+                <rect x="3" y="5" width="24" height="24" rx="7" fill="${tint}" fill-opacity="0.14" stroke="${tint}" stroke-opacity="0.5" stroke-width="1.2"/>
+                <text x="15" y="17" text-anchor="middle" dy=".35em" font-family="monospace" font-size="15" font-weight="600" fill="${glyphColor}">@</text>
             </svg>`;
             return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace(/\n/g, '').replace(/\s+/g, ' '));
         }
@@ -1157,6 +1174,9 @@
         localStorage.setItem('GraphOSINT_Theme', isLight ? 'light' : 'dark');
         document.getElementById('btn-theme').innerHTML = isLight ? '<i class="ph ph-moon"></i>' : '<i class="ph ph-sun"></i>';
         applyFontTheme();
+        // The grouped-handle badge carries the label color, so it is redrawn
+        // with it.
+        applyUsernameGrouping();
         scheduleMinimapDraw();
     }
 
@@ -1440,7 +1460,7 @@
                     id: clusterId,
                     label: group.label + ' (' + group.members.length + ')',
                     shape: 'image',
-                    image: createGlyphUrl('@', ENTITY_CONFIG.id.color),
+                    image: createGroupIconUrl(ENTITY_CONFIG.id.color, nodeFontTheme().color),
                     size: 28,
                     physics: false,
                     // Takes one member's slot rather than the middle of them
@@ -1598,7 +1618,7 @@
             nodeCountry: 'Country',
             nodeUsageAddress: 'Usage'
         } },
-        email:   { group: 'email-group', fields: { nodeUsageEmail: 'Usage' } },
+        email:   { group: 'email-group', fields: { nodeUsageEmail: 'Usage', nodeGaiaId: 'GAIA ID' } },
         phone:   { group: 'phone-group', fields: { nodeUsagePhone: 'Usage' } },
         id:      { group: 'platform-group', fields: { nodePlatform: 'Platform' } }
     };
@@ -1631,6 +1651,9 @@
             if (!active) Object.keys(spec.fields).forEach(id => writeField(id, ''));
         });
 
+        if (type !== 'email' && modalRegistrations.length) setModalRegistrations([]);
+        syncGaiaField();
+
         var isAddress = type === 'address';
         document.getElementById('valueLabel').textContent = isAddress ? 'Street address' : 'Value';
         document.getElementById('nodeValue').placeholder = isAddress ? 'ex: 12 rue des Lilas' : 'ex: johndoe1';
@@ -1658,6 +1681,19 @@
         typeChosenByHand = true;
         syncTypeFields();
     });
+
+    // A GAIA ID is the Google account behind an address, so the field is
+    // offered for Google addresses only.
+    function isGoogleAddress(value) {
+        return /@(gmail|googlemail)\.com$/i.test(String(value || '').trim());
+    }
+
+    function syncGaiaField() {
+        var show = document.getElementById('nodeType').value === 'email'
+            && isGoogleAddress(document.getElementById('nodeValue').value);
+        document.getElementById('gaia-group').style.display = show ? 'block' : 'none';
+        if (!show) document.getElementById('nodeGaiaId').value = '';
+    }
 
     // --- SOURCE LINKS ---
     // An entity is usually backed by more than one page, so links are a list
@@ -1707,6 +1743,69 @@
         return details.Link ? [String(details.Link)] : [];
     }
 
+    // --- WHERE AN EMAIL IS REGISTERED ---
+    // Which sites an address has an account on, each with the page that
+    // showed it. Unlike a handle, an email gives no profile URL to derive,
+    // so the link is whatever was found.
+    var modalRegistrations = [];
+
+    function registrationsOf(details) {
+        if (!details || !Array.isArray(details["Registered On"])) return [];
+        return details["Registered On"]
+            .filter(entry => entry && entry.site)
+            .map(entry => ({ site: String(entry.site), link: entry.link ? String(entry.link) : '' }));
+    }
+
+    function renderRegistrationList() {
+        var list = document.getElementById('registration-list');
+        list.replaceChildren();
+        modalRegistrations.forEach(function(entry, index) {
+            var row = document.createElement('div');
+            row.className = 'link-row';
+            var text = document.createElement('span');
+            text.textContent = entry.link ? entry.site + ' — ' + entry.link : entry.site;
+            text.title = text.textContent;
+            var remove = document.createElement('button');
+            remove.type = 'button';
+            remove.innerHTML = '<i class="ph ph-x"></i>';
+            remove.addEventListener('click', function() {
+                modalRegistrations.splice(index, 1);
+                renderRegistrationList();
+            });
+            row.appendChild(text);
+            row.appendChild(remove);
+            list.appendChild(row);
+        });
+    }
+
+    function addRegistrationFromInputs() {
+        var siteInput = document.getElementById('nodeRegistrationSite');
+        var linkInput = document.getElementById('nodeRegistrationLink');
+        var site = siteInput.value.trim();
+        if (!site) { linkInput.value = ''; return; }
+        if (!modalRegistrations.some(e => e.site.toLowerCase() === site.toLowerCase())) {
+            modalRegistrations.push({ site: site, link: linkInput.value.trim() });
+        }
+        siteInput.value = '';
+        linkInput.value = '';
+        renderRegistrationList();
+    }
+
+    function setModalRegistrations(entries) {
+        modalRegistrations = entries.map(e => ({ site: e.site, link: e.link }));
+        document.getElementById('nodeRegistrationSite').value = '';
+        document.getElementById('nodeRegistrationLink').value = '';
+        renderRegistrationList();
+    }
+
+    ['nodeRegistrationSite', 'nodeRegistrationLink'].forEach(function(id) {
+        document.getElementById(id).addEventListener('keydown', function(e) {
+            if (e.key !== 'Enter') return;
+            e.preventDefault();
+            addRegistrationFromInputs();
+        });
+    });
+
     function setModalLinks(links) {
         modalLinks = links.slice();
         document.getElementById('nodeLink').value = '';
@@ -1720,6 +1819,8 @@
         document.getElementById('nodeType').value = detected;
         syncTypeFields();
     });
+
+    document.getElementById('nodeValue').addEventListener('input', syncGaiaField);
     // --- CONTEXT MENU ACTIONS ---
     function startLinking() {
         document.getElementById('contextMenu').style.display = 'none';
@@ -1739,6 +1840,7 @@
         document.getElementById('nodeType').value = 'person';
         document.getElementById('nodeValue').value = '';
         setModalLinks([]);
+        setModalRegistrations([]);
         typeChosenByHand = false;
         syncTypeFields();
         document.getElementById('nodeModal').style.display = 'flex';
@@ -1802,8 +1904,13 @@
             var mergedLinks = linksOf(targetNode.details)
                 .concat(linksOf(sourceNode.details).filter(l => !linksOf(targetNode.details).includes(l)));
 
+            var mergedSites = registrationsOf(targetNode.details);
+            registrationsOf(sourceNode.details).forEach(function(entry) {
+                if (!mergedSites.some(e => e.site.toLowerCase() === entry.site.toLowerCase())) mergedSites.push(entry);
+            });
+
             for (const [key, value] of Object.entries(sourceNode.details)) {
-                if(key !== "TypeKey" && key !== "Classification" && key !== "Link" && key !== "Links") {
+                if(key !== "TypeKey" && key !== "Classification" && key !== "Link" && key !== "Links" && key !== "Registered On") {
                      if(!targetNode.details[key]) {
                          targetNode.details[key] = value; // Add missing info
                      } else if (targetNode.details[key] !== value) {
@@ -1814,6 +1921,7 @@
 
             delete targetNode.details.Link;
             if (mergedLinks.length) targetNode.details.Links = mergedLinks;
+            if (mergedSites.length) targetNode.details["Registered On"] = mergedSites;
 
             var mergedTags = (targetNode.tags || []).slice();
             (sourceNode.tags || []).forEach(function(tag) {
@@ -1847,10 +1955,12 @@
         document.getElementById('nodeType').value = type;
         document.getElementById('nodeValue').value = node.details["Raw Data"] || '';
         setModalLinks(linksOf(node.details));
+        setModalRegistrations(registrationsOf(node.details));
         // The entity already has a type: detection must not override it.
         typeChosenByHand = true;
         syncTypeFields();
         fillTypeFields(type, node.details);
+        syncGaiaField();
         document.getElementById('nodeModal').style.display = 'flex';
         document.getElementById('nodeValue').focus();
     }
@@ -1956,12 +2066,14 @@
             // A link typed but not added yet still counts: nobody expects to
             // lose it for not pressing the button.
             addLinkFromInput();
+            if (type === 'email') addRegistrationFromInputs();
 
             if (!value) { showToast("Please enter a value.", "error"); return; }
 
             var center = rightClickPos ? rightClickPos : network.getViewPosition();
             var nodeData = buildNodeData(type, value, platform, readTypeFields(type));
             if (modalLinks.length) nodeData.details["Links"] = modalLinks.slice();
+            if (type === 'email' && modalRegistrations.length) nodeData.details["Registered On"] = modalRegistrations.slice();
 
             if (editingNodeId) {
                 nodeData.id = editingNodeId;
@@ -2078,6 +2190,30 @@
                                 : `<span style="word-break: break-all;">${safeLink}</span>`;
                         }).join('<br>');
                         html += `</div></div>`;
+                    } else if (key === "GAIA ID") {
+                        let safeValue = escapeHTML(value);
+                        let maps = /^\d{5,}$/.test(String(value).trim())
+                            ? `https://www.google.com/maps/contrib/${String(value).trim()}`
+                            : null;
+                        html += `<div class="data-group"><div class="data-label">${key}</div><div class="data-value">${safeValue}`;
+                        if (maps) html += `<br><a href="${maps}" target="_blank" rel="noopener noreferrer" style="color: var(--accent); word-break: break-all; font-size: 0.75rem;">${maps}</a>`;
+                        html += `</div></div>`;
+                    } else if (key === "Registered On") {
+                        let entries = registrationsOf(node.details);
+                        html += `<div class="data-group"><div class="data-label">Registered on (${entries.length})</div>`;
+                        html += entries.map(function(entry) {
+                            let safeSite = escapeHTML(entry.site);
+                            let favicon = `<img src="https://icon.horse/icon/${safeSite}" style="width: 16px; height: 16px; border-radius: 4px;">`;
+                            let linkRow = '';
+                            if (entry.link) {
+                                let safeLink = escapeHTML(entry.link);
+                                linkRow = isSafeHttpUrl(entry.link)
+                                    ? `<br><a href="${safeLink}" target="_blank" rel="noopener noreferrer" style="color: var(--accent); word-break: break-all; font-size: 0.75rem;">${safeLink}</a>`
+                                    : `<br><span style="font-size: 0.75rem; color: var(--text-muted); word-break: break-all;">${safeLink}</span>`;
+                            }
+                            return `<div class="data-value" style="margin-bottom: 6px;"><span style="display: flex; align-items: center; gap: 8px;">${favicon}${safeSite}</span>${linkRow}</div>`;
+                        }).join('');
+                        html += `</div>`;
                     } else {
                         let safeKey = escapeHTML(key);
                         let safeValue = escapeHTML(value);
@@ -2593,7 +2729,7 @@
             degree[e.to] = (degree[e.to] || 0) + 1;
         });
 
-        var rows = [['type', 'value', 'platform', 'classification', 'tags', 'connections', 'sources', 'notes'].join(',')];
+        var rows = [['type', 'value', 'platform', 'classification', 'tags', 'connections', 'sources', 'registered_on', 'notes'].join(',')];
         nodeList.forEach(function(n) {
             var details = n.details || {};
             rows.push([
@@ -2604,6 +2740,7 @@
                 csvField((n.tags || []).map(t => t.text).join(' ')),
                 csvField(degree[n.id] || 0),
                 csvField(linksOf(details).join(' ')),
+                csvField(registrationsOf(details).map(e => e.site).join(' ')),
                 csvField(details.Notes || '')
             ].join(','));
         });
