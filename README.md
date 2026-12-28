@@ -7,7 +7,8 @@
 
 Link analysis tool for OSINT. Create, connect, and organize entities
 on an interactive graph in the browser. Works for people-centric cases
-(identities, accounts, emails, locations) and for corporate ones
+(identities, accounts, emails, locations, schools, workplaces) and
+for corporate ones
 (companies, domains, netblocks, servers, IPs, certificates).
 
 ## Features
@@ -16,7 +17,8 @@ Create entities and links, label links, search (including notes and
 tags), merge duplicate entities, undo/redo, local autosave, colored
 tags, photo attachments, filter by entity type, directed links,
 neighbor highlight on hover, minimap, light/dark theme, graph stats,
-CSV/JSON import, PNG/SVG export, CSV asset inventory export.
+CSV/JSON import, PNG/SVG export, CSV asset inventory export,
+self-contained HTML export.
 
 Each entity type has its own icon and color: a house for an address,
 an at sign for an email, a phone, a profile for a username, a globe
@@ -24,7 +26,8 @@ for a domain, and so on. A tagged entity takes its newest tag's color.
 
 A classification can carry more than one value: an identity has a date
 of birth, a physical address has a second line, postal code, city and
-country, a username has its platform. Emails, phones and addresses are
+country, a school and a workplace each have a name, an address, the
+years they cover and a link. Emails, phones and addresses are
 marked as currently in use or former, and only the former ones are
 recorded as such. Any entity can hold several source links.
 
@@ -32,10 +35,37 @@ An email also records the sites the address is registered on, each
 with the page it was found through, and a Google address gets a GAIA
 ID field whose Maps contributions page is linked from the panel.
 
+## Discord
+
+`bot/` is a Discord bot that browses a case inside a channel, read-only:
+load a JSON export with `/case load`, then walk it with `/case show`,
+classification to entity to the entities it is linked to, and search it
+with `/case find`. The case stays on the machine running the bot and
+is only shown in the channel it was loaded into, so Discord's own
+permissions decide who reads it. See `bot/README.md`.
+
+## Sharing a case
+
+Share HTML writes one file holding the app, the graph library and the
+case itself. Send it to someone who has neither: they open it in any
+browser, offline included, and get the graph, the entity panel,
+search, filters, grouping and the stats. It opens read-only, so it
+cannot write to their own saved case, and the editing controls are
+not in it. The data is in the file by design, which is the point of
+sending it; this is a viewer, not a lock.
+
+Discord caps attachments at 10 MB and the export warns past 9 MB, a
+limit only photos realistically reach. Discord does not preview an
+HTML attachment, so post the PNG export alongside it for a visible
+thumbnail.
+
 A username is entered once with every site it is on. Each site becomes
 its own account, so each keeps its own favicon, profile link and place
 in the graph, and they collapse under a single handle like any other
 accounts.
+
+Linking a collapsed handle to an entity links every account behind it,
+one edge each, and leaves the group collapsed.
 
 The same handle found on several sites is collapsed into one `@handle`
 node once the graph passes fifteen entities, since a dozen near

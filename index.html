@@ -10,6 +10,16 @@
     <script src="https://unpkg.com/@phosphor-icons/web@2.1.2/src/index.js" integrity="sha512-jGVhgUeHozcJQl2S14/LQwB1Xoube/CwYeOmckWGq2f+lHOa0ecYZOhXq6hzmF9B1JeE609znEAYo8hNypunjA==" crossorigin="anonymous"></script>
     <script src="https://unpkg.com/vis-network@9.1.9/standalone/umd/vis-network.min.js" integrity="sha512-iTgTmIgxyA2YehKNVbzLJx4j9SnuC5ihtRrtxVkXH/9nF3vXBN5YeNQp+6wufBWKD3u+roHVNOvWBMufQnBbug==" crossorigin="anonymous"></script>
     <style>
+        /* A shared copy is read-only: everything that writes to the case
+           is gone from it, not just disabled. */
+        html.viewer [data-editing] { display: none !important; }
+        .case-title {
+            font-size: 12px; color: var(--text-dim); letter-spacing: 0.04em;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 260px;
+        }
+        .case-title:not(:empty)::before { content: "/ "; opacity: 0.5; }
+        html.viewer .tool-btn:first-child { margin-top: 0 !important; }
+
         :root {
             --bg-canvas: #09090B;
             --bg-canvas-rgb: 9, 9, 11;
@@ -348,21 +358,23 @@
 
     <div class="topbar">
         <div class="brand"><i class="ph-fill ph-hexagon"></i> Graph<span style="color: #52525B; font-weight: 400;">OSINT</span></div>
+        <div class="case-title" id="case-title"></div>
         <div class="search-group">
             <i class="ph ph-magnifying-glass"></i>
             <input type="text" id="searchInput" class="search-input" placeholder="Search..." autocomplete="off">
             <span class="search-status" id="search-status"></span>
         </div>
         <div class="toolbar-group">
-            <button class="btn-top" onclick="document.getElementById('fileInput').click()"><i class="ph ph-upload-simple"></i> Import JSON</button>
+            <button class="btn-top" data-editing onclick="document.getElementById('fileInput').click()"><i class="ph ph-upload-simple"></i> Import JSON</button>
             <input type="file" id="fileInput" accept=".json" style="display: none;" onchange="importJSON(event)">
-            <button class="btn-top" onclick="document.getElementById('csvInput').click()"><i class="ph ph-table"></i> Import CSV</button>
+            <button class="btn-top" data-editing onclick="document.getElementById('csvInput').click()"><i class="ph ph-table"></i> Import CSV</button>
             <input type="file" id="csvInput" accept=".csv,.txt" style="display: none;" onchange="importCSV(event)">
             <button class="btn-top" onclick="exportJSON()"><i class="ph ph-floppy-disk"></i> Save JSON</button>
             <div style="width: 1px; background: var(--border); margin: 0 8px;"></div>
             <button class="btn-top" onclick="exportPNG()"><i class="ph ph-image"></i> Export PNG</button>
             <button class="btn-top" onclick="exportSVG()"><i class="ph ph-file-svg"></i> Export SVG</button>
             <button class="btn-top" onclick="exportCSV()"><i class="ph ph-list-checks"></i> Export CSV</button>
+            <button class="btn-top" data-editing onclick="exportHTML()"><i class="ph ph-share-network"></i> Share HTML</button>
             <div style="width: 1px; background: var(--border); margin: 0 8px;"></div>
             <button class="btn-top" onclick="openStatsModal()"><i class="ph ph-chart-bar"></i> Stats</button>
             <button class="btn-top" id="btn-theme" onclick="toggleTheme()" data-tooltip="Toggle theme"><i class="ph ph-sun"></i></button>
@@ -371,24 +383,24 @@
 
     <div class="workspace">
         <div class="floating-toolbar">
-            <button class="tool-btn" data-tooltip="Create entity" onclick="openNodeModal()">
+            <button class="tool-btn" data-editing data-tooltip="Create entity" onclick="openNodeModal()">
                 <i class="ph ph-plus"></i>
             </button>
             
-            <button class="tool-btn" data-tooltip="Undo (Ctrl+Z)" onclick="undo()">
+            <button class="tool-btn" data-editing data-tooltip="Undo (Ctrl+Z)" onclick="undo()">
                 <i class="ph ph-arrow-u-up-left"></i>
             </button>
-            <button class="tool-btn" data-tooltip="Redo (Ctrl+Y)" onclick="redo()">
+            <button class="tool-btn" data-editing data-tooltip="Redo (Ctrl+Y)" onclick="redo()">
                 <i class="ph ph-arrow-u-up-right"></i>
             </button>
             
-            <button class="tool-btn" id="btn-link" data-tooltip="Link two entities" onclick="toggleEdgeMode()" style="margin-top: 10px;">
+            <button class="tool-btn" data-editing id="btn-link" data-tooltip="Link two entities" onclick="toggleEdgeMode()" style="margin-top: 10px;">
                 <i class="ph ph-vector-two"></i>
             </button>
-            <button class="tool-btn" id="btn-directed" data-tooltip="Toggle directed links" onclick="toggleDirected()">
+            <button class="tool-btn" data-editing id="btn-directed" data-tooltip="Toggle directed links" onclick="toggleDirected()">
                 <i class="ph ph-arrow-right"></i>
             </button>
-            <button class="tool-btn danger" data-tooltip="Delete selection" onclick="deleteSelected()">
+            <button class="tool-btn danger" data-editing data-tooltip="Delete selection" onclick="deleteSelected()">
                 <i class="ph ph-trash"></i>
             </button>
             <button class="tool-btn" data-tooltip="Arrange graph" onclick="autoArrange()" style="margin-top: 20px;">
@@ -397,7 +409,7 @@
             <button class="tool-btn" id="btn-group" data-tooltip="Group usernames by handle" onclick="toggleUsernameGrouping()">
                 <i class="ph ph-at"></i>
             </button>
-            <button class="tool-btn" data-tooltip="Reset workspace" onclick="clearGraph()">
+            <button class="tool-btn" data-editing data-tooltip="Reset workspace" onclick="clearGraph()">
                 <i class="ph ph-broom"></i>
             </button>
             <button class="tool-btn" id="btn-filter" data-tooltip="Filter entity types" onclick="toggleFilterPanel()" style="margin-top: 20px;">
@@ -442,6 +454,8 @@
                     <option value="phone">Phone</option>
                     <option value="email">Email Address</option>
                     <option value="address">Physical Address</option>
+                    <option value="school">School</option>
+                    <option value="workplace">Workplace</option>
                     <option value="id">Username</option>
                     <option value="bank">Bank Information</option>
                     <option value="note">Note</option>
@@ -520,6 +534,32 @@
                 <div class="form-group" id="gaia-group" style="display: none;">
                     <label class="form-label">GAIA ID</label>
                     <input type="text" class="custom-input" id="nodeGaiaId" placeholder="ex: 109238471029384710293" autocomplete="off">
+                </div>
+            </div>
+            <div id="school-group" style="display: none;">
+                <div class="form-group">
+                    <label class="form-label">Address</label>
+                    <input type="text" class="custom-input" id="nodeSchoolAddress" placeholder="ex: 8 avenue de la Republique, 75011 Paris" autocomplete="off">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Years</label>
+                    <div class="form-row">
+                        <input type="text" class="custom-input" id="nodeSchoolFrom" maxlength="4" inputmode="numeric" placeholder="from, ex: 2015" autocomplete="off">
+                        <input type="text" class="custom-input" id="nodeSchoolTo" maxlength="4" inputmode="numeric" placeholder="to, ex: 2019" autocomplete="off">
+                    </div>
+                </div>
+            </div>
+            <div id="workplace-group" style="display: none;">
+                <div class="form-group">
+                    <label class="form-label">Address</label>
+                    <input type="text" class="custom-input" id="nodeWorkplaceAddress" placeholder="ex: 12 rue de l'Industrie, 69003 Lyon" autocomplete="off">
+                </div>
+                <div class="form-group">
+                    <label class="form-label">Years</label>
+                    <div class="form-row">
+                        <input type="text" class="custom-input" id="nodeWorkplaceFrom" maxlength="4" inputmode="numeric" placeholder="from, ex: 2019" autocomplete="off">
+                        <input type="text" class="custom-input" id="nodeWorkplaceTo" maxlength="4" inputmode="numeric" placeholder="to, blank if current" autocomplete="off">
+                    </div>
                 </div>
             </div>
             <div id="sites-group" style="display: none;">
@@ -807,6 +847,8 @@
             id:      { title: 'USERNAME', color: '#EC4899', path: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 3c1.66 0 3 1.34 3 3s-1.34 3-3 3-3-1.34-3-3 1.34-3 3-3zm0 14.2c-2.5 0-4.71-1.28-6-3.22.03-1.99 4-3.08 6-3.08 1.99 0 5.97 1.09 6 3.08-1.29 1.94-3.5 3.22-6 3.22z' },
             ip:      { title: 'IP', color: '#0891B2', path: 'M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1zM7 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z' },
             bank:    { title: 'FINANCE', color: '#64748B', path: 'M20 4H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z' },
+            school:  { title: 'SCHOOL', color: '#6366F1', path: 'M5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82zM12 3 1 9l11 6 9-4.91V17h2V9L12 3z' },
+            workplace:{ title: 'WORKPLACE', color: '#92400E', path: 'M20 6h-4V4c0-1.11-.89-2-2-2h-4c-1.11 0-2 .89-2 2v2H4c-1.11 0-1.99.89-1.99 2L2 19c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-6 0h-4V4h4v2z' },
             note:    { title: 'NOTE', color: '#71717A', path: 'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zM16 18H8v-2h8v2zM16 14H8v-2h8v2zM13 9V3.5L18.5 9H13z' }
         };
 
@@ -840,6 +882,11 @@
     var editingNodeId = null;
     var isHoverEffect = false;
     var directedMode = false;
+
+    // A copy exported for sharing carries its case in the page and opens
+    // read-only: no editing, and nothing written to the reader's browser.
+    var viewerMode = !!(window.GRAPHOSINT_CASE && window.GRAPHOSINT_CASE.nodes);
+    var pendingViewerFit = false;
 
     // --- ENTITY SEARCH ---
     var searchMatches = [];
@@ -878,12 +925,34 @@
                     if (edgeData.from === edgeData.to) {
                         showToast("Cannot link an entity to itself.", "error");
                         callback(null);
+                        return;
+                    }
+
+                    var from = accountsBehind(edgeData.from);
+                    var to = accountsBehind(edgeData.to);
+
+                    // A collapsed handle is a view of several accounts, and
+                    // the edge vis offers would point at a node the data does
+                    // not hold. Link every account behind it instead, and
+                    // leave the group collapsed.
+                    if (from.length > 1 || to.length > 1) {
+                        callback(null);
+                        var made = [];
+                        from.forEach(function(a) {
+                            to.forEach(function(b) {
+                                if (a !== b) made.push({ id: generateSafeUUID(), from: a, to: b });
+                            });
+                        });
+                        edges.add(made);
+                        applyUsernameGrouping();
+                        showToast(made.length + " links created, group kept.", "success");
                     } else {
                         callback(edgeData);
                         showToast("Link created.", "success");
-                        network.disableEditMode();
-                        document.getElementById('btn-link').classList.remove('active');
                     }
+
+                    network.disableEditMode();
+                    document.getElementById('btn-link').classList.remove('active');
                 }
             }
             
@@ -905,6 +974,7 @@
 
             // --- SMART CONTEXT MENU HANDLING ---
         network.on("oncontext", function (params) {
+            if (viewerMode) { params.event.preventDefault(); return; }
             params.event.preventDefault(); 
             
             var DOMPos = params.pointer.DOM;
@@ -979,32 +1049,39 @@
                 document.getElementById('btn-filter').classList.remove('active');
             });
 
-            // === 1. RESTORE SESSION ON STARTUP ===
-            var savedSession = localStorage.getItem('GraphOSINT_Autosave');
-            if (savedSession) {
-                try {
-                    var parsed = JSON.parse(savedSession);
-                    if (parsed.nodes && parsed.nodes.length > 0) {
-                        nodes.add(parsed.nodes);
-                        edges.add(parsed.edges || []);
-                        setTimeout(() => showToast("Previous session restored.", "info"), 500);
-                    }
-                } catch (err) {
-                    console.error("Corrupted autosave", err);
-                }
-            }
+            // === WHAT THE GRAPH STARTS FROM ===
+            if (viewerMode) {
+                // A shared copy carries its case with it and must never read
+                // or write the autosave of whoever opens it.
+                document.documentElement.classList.add('viewer');
+                nodes.add(window.GRAPHOSINT_CASE.nodes || []);
+                edges.add(window.GRAPHOSINT_CASE.edges || []);
 
-            // === RESTORE SESSION ON STARTUP ===
-            var savedSession = localStorage.getItem('GraphOSINT_Autosave');
-            if (savedSession) {
-                try {
-                    var parsed = JSON.parse(savedSession);
-                    if (parsed.nodes && parsed.nodes.length > 0) {
-                        nodes.add(parsed.nodes);
-                        edges.add(parsed.edges || []);
-                        setTimeout(() => showToast("Previous session restored.", "info"), 500);
+                var caseName = String(window.GRAPHOSINT_CASE.title || '');
+                if (caseName) {
+                    document.getElementById('case-title').textContent = caseName;
+                    document.title = 'GraphOSINT: ' + caseName;
+                }
+                // The reader has not placed anything: frame the whole case
+                // for them, once the pinning pass has had its say.
+                pendingViewerFit = true;
+                setTimeout(function() {
+                    showToast(nodes.length + " entities, read-only copy.", "info");
+                }, 500);
+            } else {
+                var savedSession = localStorage.getItem('GraphOSINT_Autosave');
+                if (savedSession) {
+                    try {
+                        var parsed = JSON.parse(savedSession);
+                        if (parsed.nodes && parsed.nodes.length > 0) {
+                            nodes.add(parsed.nodes);
+                            edges.add(parsed.edges || []);
+                            setTimeout(() => showToast("Previous session restored.", "info"), 500);
+                        }
+                    } catch (err) {
+                        console.error("Corrupted autosave", err);
                     }
-                } catch (err) { console.error("Corrupted autosave", err); }
+                }
             }
 
             // Restored nodes may carry a font color baked in under a
@@ -1420,6 +1497,12 @@
         nodes.update(placed.map(p => ({ id: p.id, x: Math.round(p.x), y: Math.round(p.y), physics: false })));
         isHoverEffect = false;
         network.stopSimulation();
+
+        if (pendingViewerFit) {
+            pendingViewerFit = false;
+            network.once("afterDrawing", function() { network.fit(); });
+            network.redraw();
+        }
     }
 
     function autoArrange() {
@@ -1667,7 +1750,16 @@
             nodeUsageAddress: 'Usage'
         } },
         email:   { group: 'email-group', fields: { nodeUsageEmail: 'Usage', nodeGaiaId: 'GAIA ID' } },
-        phone:   { group: 'phone-group', fields: { nodeUsagePhone: 'Usage' } }
+        phone:   { group: 'phone-group', fields: { nodeUsagePhone: 'Usage' } },
+        school:  { group: 'school-group', fields: { nodeSchoolAddress: 'Address', nodeSchoolFrom: 'From', nodeSchoolTo: 'To' } },
+        workplace: { group: 'workplace-group', fields: { nodeWorkplaceAddress: 'Address', nodeWorkplaceFrom: 'From', nodeWorkplaceTo: 'To' } }
+    };
+
+    // A classification whose value is a name, not a string to read literally.
+    const VALUE_LABELS = {
+        address:   { label: 'Street address', placeholder: 'ex: 12 rue des Lilas' },
+        school:    { label: 'School name', placeholder: 'ex: Lycee Victor Hugo' },
+        workplace: { label: 'Workplace name', placeholder: 'ex: Groupe NGE' }
     };
 
     // Which classifications carry a list of sites, and what it is called.
@@ -1711,9 +1803,9 @@
 
         syncGaiaField();
 
-        var isAddress = type === 'address';
-        document.getElementById('valueLabel').textContent = isAddress ? 'Street address' : 'Value';
-        document.getElementById('nodeValue').placeholder = isAddress ? 'ex: 12 rue des Lilas' : 'ex: johndoe1';
+        var wording = VALUE_LABELS[type];
+        document.getElementById('valueLabel').textContent = wording ? wording.label : 'Value';
+        document.getElementById('nodeValue').placeholder = wording ? wording.placeholder : 'ex: johndoe1';
     }
 
     // The detail entries typed into the active classification's extra fields.
@@ -2047,6 +2139,12 @@
         openNodeModalAtPos(); 
     }
 
+    // What an endpoint stands for: one entity, or every account behind a
+    // collapsed handle.
+    function accountsBehind(nodeId) {
+        return network.isCluster(nodeId) ? network.getNodesInCluster(nodeId) : [nodeId];
+    }
+
     function toggleEdgeMode() {
         const btn = document.getElementById('btn-link');
         if (btn && btn.classList.contains('active')) {
@@ -2338,7 +2436,7 @@
                             <div class="memo-title"><i class="ph-fill ph-notebook"></i> Investigation Notes</div>
                             <div class="memo-status" id="memo-status"><i class="ph-fill ph-check-circle"></i> Sync</div>
                         </div>
-                        <textarea class="memo-textarea" id="node-notes" placeholder="Enter observations, clues or deductions about this target...">${notesContent}</textarea>
+                        <textarea class="memo-textarea" id="node-notes" ${viewerMode ? 'readonly' : ''} placeholder="${viewerMode ? 'No notes recorded.' : 'Enter observations, clues or deductions about this target...'}">${notesContent}</textarea>
                     </div>`;
 
             } else {
@@ -2351,7 +2449,7 @@
             renderPhotosSection(node);
 
             var notesField = document.getElementById('node-notes');
-            if (notesField) {
+            if (notesField && !viewerMode) {
                 notesField.addEventListener('keyup', function() { saveNodeNotes(node.id); });
             }
         }
@@ -2369,13 +2467,16 @@
                 chip.className = 'tag-chip';
                 chip.style.background = tag.color;
                 chip.appendChild(document.createTextNode(tag.text));
-                var removeBtn = document.createElement('button');
-                removeBtn.textContent = '×';
-                removeBtn.addEventListener('click', function() { removeTagFromNode(node.id, tag.id); });
-                chip.appendChild(removeBtn);
+                if (!viewerMode) {
+                    var removeBtn = document.createElement('button');
+                    removeBtn.textContent = '×';
+                    removeBtn.addEventListener('click', function() { removeTagFromNode(node.id, tag.id); });
+                    chip.appendChild(removeBtn);
+                }
                 list.appendChild(chip);
             });
             container.appendChild(list);
+            if (viewerMode) return;
 
             var addRow = document.createElement('div');
             addRow.className = 'tag-add-row';
@@ -2480,16 +2581,26 @@
                 img.addEventListener('click', function() { openLightbox(photo.dataUrl); });
                 thumb.appendChild(img);
 
-                var removeBtn = document.createElement('button');
-                removeBtn.innerHTML = '<i class="ph ph-x"></i>';
-                removeBtn.addEventListener('click', function(e) {
-                    e.stopPropagation();
-                    removePhotoFromNode(node.id, photo.id);
-                });
-                thumb.appendChild(removeBtn);
+                if (!viewerMode) {
+                    var removeBtn = document.createElement('button');
+                    removeBtn.innerHTML = '<i class="ph ph-x"></i>';
+                    removeBtn.addEventListener('click', function(e) {
+                        e.stopPropagation();
+                        removePhotoFromNode(node.id, photo.id);
+                    });
+                    thumb.appendChild(removeBtn);
+                }
 
                 grid.appendChild(thumb);
             });
+
+            if (viewerMode) {
+                // An empty gallery is worth no label of its own in a copy
+                // nobody can add to.
+                if (!(node.photos || []).length) { container.replaceChildren(); return; }
+                container.appendChild(grid);
+                return;
+            }
 
             var addTile = document.createElement('div');
             addTile.className = 'photo-add-tile';
@@ -2564,7 +2675,7 @@
         }
     // --- AUTOSAVE SYSTEM (LOCALSTORAGE) ---
         function autoSaveGraph() {
-            if (!network) return;
+            if (!network || viewerMode) return;
             
             var currentPositions = network.getPositions();
             var nodesData = nodes.get().map(n => {
@@ -2659,6 +2770,8 @@
 
             var activeTag = document.activeElement.tagName.toLowerCase();
             if (activeTag === 'input' || activeTag === 'textarea') return;
+
+            if (viewerMode) return;
 
             if (e.ctrlKey || e.metaKey) { // Supports Mac (Cmd) and Windows/Linux (Ctrl)
                 if (e.key === 'z') { e.preventDefault(); undo(); }
@@ -2818,6 +2931,111 @@
         showToast("JSON save successful.", "success");
     }
 
+    // --- A COPY THAT OPENS BY ITSELF ---
+    // One file holding the app and the case, to hand to someone who has
+    // neither. It opens read-only, so nothing in it can write back to a
+    // case that lives elsewhere.
+    function caseTitle() {
+        var busiest = null, best = -1;
+        var degree = {};
+        edges.get().forEach(function(e) {
+            degree[e.from] = (degree[e.from] || 0) + 1;
+            degree[e.to] = (degree[e.to] || 0) + 1;
+        });
+        nodes.get().forEach(function(n) {
+            var count = degree[n.id] || 0;
+            if (count > best) { best = count; busiest = n; }
+        });
+        return busiest ? String(busiest.details["Raw Data"] || busiest.label || '') : '';
+    }
+
+    // The graph library is the one thing the copy cannot do without, so it
+    // is fetched once and written into the file. Everything else it loads
+    // from a CDN only makes it prettier.
+    function inlineGraphLibrary(copy) {
+        var tag = copy.querySelector('script[src*="vis-network"]');
+        if (!tag) return Promise.resolve(false);
+        return fetch(tag.getAttribute('src'))
+            .then(function(response) { return response.ok ? response.text() : Promise.reject(); })
+            .then(function(source) {
+                var inlined = copy.ownerDocument.createElement('script');
+                inlined.textContent = source;
+                tag.replaceWith(inlined);
+                return true;
+            })
+            .catch(function() { return false; });
+    }
+
+    function exportHTML() {
+        if (nodes.length === 0) { showToast("Nothing to share yet.", "error"); return; }
+
+        var positions = network.getPositions();
+        var caseNodes = nodes.get().map(function(n) {
+            var copy = Object.assign({}, n);
+            if (positions[n.id]) {
+                copy.x = Math.round(positions[n.id].x);
+                copy.y = Math.round(positions[n.id].y);
+            }
+            return copy;
+        });
+        var payload = {
+            title: caseTitle(),
+            exportedAt: new Date().toISOString(),
+            nodes: caseNodes,
+            edges: edges.get()
+        };
+
+        var copy = document.documentElement.cloneNode(true);
+        copy.classList.add('viewer');
+
+        // Whatever was on screen at the moment of the export is not part of
+        // the case: the copy has to open the way the app does.
+        var previous = copy.querySelector('#embedded-case');
+        if (previous) previous.remove();
+        var sidebar = copy.querySelector('#sidebar');
+        if (sidebar) sidebar.classList.remove('active');
+        var panelContent = copy.querySelector('#sidebar-content');
+        if (panelContent) panelContent.innerHTML = '';
+        var canvas = copy.querySelector('#mynetwork');
+        if (canvas) canvas.innerHTML = '';
+        var toasts = copy.querySelector('#toast-container');
+        if (toasts) toasts.innerHTML = '';
+        copy.querySelectorAll('.modal-overlay').forEach(function(modal) { modal.style.display = 'none'; });
+        var menu = copy.querySelector('#contextMenu');
+        if (menu) menu.style.display = 'none';
+        var filters = copy.querySelector('#filterPanel');
+        if (filters) filters.classList.remove('active');
+        var heading = copy.querySelector('title');
+        if (heading) heading.textContent = payload.title ? 'GraphOSINT: ' + payload.title : 'GraphOSINT case';
+
+        // The case goes in the head, so it is there before the app starts.
+        // Escaping every angle bracket keeps a value that contains a
+        // closing script tag from ending the tag it sits in.
+        var data = copy.ownerDocument.createElement('script');
+        data.id = 'embedded-case';
+        data.textContent = 'window.GRAPHOSINT_CASE = ' + JSON.stringify(payload).replace(/</g, '\\u003c') + ';';
+        copy.querySelector('head').appendChild(data);
+
+        showToast("Building the shared copy...", "info");
+        inlineGraphLibrary(copy).then(function(standalone) {
+            var file = new Blob(['<!DOCTYPE html>\n' + copy.outerHTML], { type: 'text/html' });
+            var link = document.createElement('a');
+            link.href = URL.createObjectURL(file);
+            link.download = 'GraphOSINT-' + (payload.title ? payload.title.replace(/[^a-z0-9]+/gi, '-').toLowerCase() : 'case') + '.html';
+            link.click();
+            setTimeout(function() { URL.revokeObjectURL(link.href); }, 1000);
+
+            var megabytes = file.size / (1024 * 1024);
+            if (megabytes > 9) {
+                showToast("Shared copy is " + megabytes.toFixed(1) + " MB, over the 10 MB Discord accepts. Remove some photos.", "error");
+            } else if (standalone) {
+                showToast("Shared copy saved (" + megabytes.toFixed(1) + " MB). Opens in any browser, offline too.", "success");
+            } else {
+                showToast("Shared copy saved (" + megabytes.toFixed(1) + " MB). It needs a connection to draw the graph.", "info");
+            }
+        });
+    }
+
     // Flat inventory of every entity: the asset list an infrastructure case
     // is usually after, in the same column order the CSV import expects.
     function exportCSV() {
@@ -2963,6 +3181,8 @@
         cert: 'cert', certificate: 'cert', ssl: 'cert', tls: 'cert',
         ip: 'ip', ipv4: 'ip', ipv6: 'ip',
         location: 'address', address: 'address', place: 'address', city: 'address', country: 'address',
+        school: 'school', university: 'school', college: 'school', education: 'school',
+        workplace: 'workplace', work: 'workplace', job: 'workplace',
         email: 'email', mail: 'email',
         phone: 'phone', tel: 'phone', msisdn: 'phone',
         username: 'id', user: 'id', handle: 'id', alias: 'id', account: 'id',
