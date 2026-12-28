@@ -28,6 +28,10 @@ country, a username has its platform. Emails, phones and addresses are
 marked as currently in use or former, and only the former ones are
 recorded as such. Any entity can hold several source links.
 
+An email also records the sites the address is registered on, each
+with the page it was found through, and a Google address gets a GAIA
+ID field whose Maps contributions page is linked from the panel.
+
 The same handle found on several sites is collapsed into one `@handle`
 node once the graph passes fifteen entities, since a dozen near
 identical nodes is unreadable. Clicking it lists every account behind
