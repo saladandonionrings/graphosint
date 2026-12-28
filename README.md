@@ -26,14 +26,23 @@ for a domain, and so on. A tagged entity takes its newest tag's color.
 
 A classification can carry more than one value: an identity has a date
 of birth, a physical address has a second line, postal code, city and
-country, a school and a workplace each have a name, an address and a
-link. Emails, phones and addresses are
+country, a school and a workplace each have a name, an address, the
+years they cover and a link. Emails, phones and addresses are
 marked as currently in use or former, and only the former ones are
 recorded as such. Any entity can hold several source links.
 
 An email also records the sites the address is registered on, each
 with the page it was found through, and a Google address gets a GAIA
 ID field whose Maps contributions page is linked from the panel.
+
+## Discord
+
+`bot/` is a Discord bot that browses a case inside a channel, read-only:
+load a JSON export with `/case load`, then walk it with `/case show`,
+classification to entity to the entities it is linked to, and search it
+with `/case find`. The case stays on the machine running the bot and
+is only shown in the channel it was loaded into, so Discord's own
+permissions decide who reads it. See `bot/README.md`.
 
 ## Sharing a case
 
