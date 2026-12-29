@@ -1103,10 +1103,18 @@
         network.on("selectNode", function (params) {
             if (linkMode) return;
             openSidebarFor(params.nodes[0]);
+            // Hovering showed this and lost it the moment the pointer moved
+            // on. On a dense case, where every line crosses every other,
+            // what is needed is for it to stay: the entity you picked keeps
+            // its links lit until you pick something else.
+            stickyFocus = params.nodes[0];
+            focusOnNeighbours(params.nodes[0]);
         });
         network.on("deselectNode", function () {
             if (linkMode) return;
             closeSidebar();
+            stickyFocus = null;
+            clearNeighbourFocus();
         });
 
         // Linking is two clicks of ours rather than a drag of the library's:
@@ -1135,8 +1143,16 @@
         });
 
             // --- NEIGHBOR HIGHLIGHT ON HOVER ---
-            network.on("hoverNode", function(params) { setHoverHighlight(params.node); });
-            network.on("blurNode", function() { clearHoverHighlight(); });
+            // Hovering still gives the quick look it always did, but it
+            // must not undo the entity you picked.
+            network.on("hoverNode", function(params) {
+                if (stickyFocus) return;
+                focusOnNeighbours(params.node);
+            });
+            network.on("blurNode", function() {
+                if (stickyFocus) return;
+                clearNeighbourFocus();
+            });
 
             // --- MINIMAP ---
             network.on("afterDrawing", scheduleMinimapDraw);
@@ -1372,27 +1388,47 @@
         bindFramingStage();
     });
 
-    // --- NEIGHBOR HIGHLIGHT ON HOVER ---
-    var HOVER_DIM_OPACITY = 0.15;
-
+    // --- WHAT THE ENTITY YOU PICKED IS ATTACHED TO ---
+    var DIM_OPACITY = 0.12;
     var DEFAULT_EDGE_COLOR = { color: '#52525B', highlight: '#3B82F6' };
+    var focusedNode = null;
+    var stickyFocus = null;
 
-    function setHoverHighlight(nodeId) {
-        if (!network) return;
-        var keep = new Set([nodeId, ...network.getConnectedNodes(nodeId)]);
-        var connectedEdges = new Set(network.getConnectedEdges(nodeId));
+    function focusOnNeighbours(nodeId) {
+        if (!network || !nodeId) return;
+        var keep = new Set([nodeId].concat(network.getConnectedNodes(nodeId)));
+        var own = new Set(network.getConnectedEdges(nodeId));
+        focusedNode = nodeId;
 
         isHoverEffect = true;
-        nodes.update(nodes.get().map(n => ({ id: n.id, opacity: keep.has(n.id) ? 1 : HOVER_DIM_OPACITY })));
-        edges.update(edges.get().map(e => ({ id: e.id, color: Object.assign({}, DEFAULT_EDGE_COLOR, e.color, { opacity: connectedEdges.has(e.id) ? 1 : HOVER_DIM_OPACITY }) })));
+        nodes.update(nodes.get().map(function(n) {
+            return { id: n.id, opacity: keep.has(n.id) ? 1 : DIM_OPACITY };
+        }));
+        edges.update(edges.get().map(function(e) {
+            var mine = own.has(e.id);
+            // Only the weight and the fade change: a link that carries the
+            // colour of its relation keeps it.
+            return {
+                id: e.id,
+                width: mine ? 4 : 2,
+                color: Object.assign({}, DEFAULT_EDGE_COLOR, e.color, { opacity: mine ? 1 : DIM_OPACITY })
+            };
+        }));
         isHoverEffect = false;
     }
 
-    function clearHoverHighlight() {
-        if (!network) return;
+    function clearNeighbourFocus() {
+        if (!network || focusedNode === null) return;
+        focusedNode = null;
         isHoverEffect = true;
-        nodes.update(nodes.get().map(n => ({ id: n.id, opacity: 1 })));
-        edges.update(edges.get().map(e => ({ id: e.id, color: Object.assign({}, DEFAULT_EDGE_COLOR, e.color, { opacity: 1 }) })));
+        nodes.update(nodes.get().map(function(n) { return { id: n.id, opacity: 1 }; }));
+        edges.update(edges.get().map(function(e) {
+            return {
+                id: e.id,
+                width: 2,
+                color: Object.assign({}, DEFAULT_EDGE_COLOR, e.color, { opacity: 1 })
+            };
+        }));
         isHoverEffect = false;
     }
 
@@ -3960,6 +3996,10 @@
     // back was refused outright; built here, nothing cross-origin is ever
     // drawn and the export cannot be blocked.
     function exportPNG() {
+        withFavicons(function() { drawPNG(); });
+    }
+
+    function drawPNG() {
         var markup = graphSVGMarkup();
         if (!markup) return;
 
@@ -3984,6 +4024,7 @@
             }
             link.click();
             showToast("PNG export complete.", "success");
+            reportMissedFavicons();
         };
         image.onerror = function() { showToast("Could not build the image.", "error"); };
         image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup.svg);
@@ -3994,6 +4035,10 @@
     // at any zoom level. Layout mirrors the current node positions but
     // edges are drawn as straight lines rather than the live curved ones.
     function exportSVG() {
+        withFavicons(function() { writeSVG(); });
+    }
+
+    function writeSVG() {
         var markup = graphSVGMarkup();
         if (!markup) return;
 
@@ -4005,19 +4050,72 @@
         link.click();
         URL.revokeObjectURL(url);
         showToast("SVG export complete.", "success");
+        reportMissedFavicons();
     }
 
-    // What an entity can be drawn with in a file that has to stand alone:
-    // its own photo or glyph, both data URIs, and never a favicon address
-    // that only resolves while online.
+    // A file that has to stand alone carries its images inside it, so a
+    // favicon pointing at a site is fetched once and turned into one. A
+    // site that will not serve it to a script leaves the entity drawn with
+    // the icon for its kind rather than with nothing at all.
+    var faviconData = {};
+
+    function fetchAsDataUrl(url) {
+        var stop = new AbortController();
+        var timer = setTimeout(function() { stop.abort(); }, 5000);
+        return fetch(url, { signal: stop.signal })
+            .then(function(response) {
+                if (!response.ok) throw new Error('refused');
+                return response.blob();
+            })
+            .then(function(blob) {
+                return new Promise(function(resolve, reject) {
+                    var reader = new FileReader();
+                    reader.onload = function() { resolve(reader.result); };
+                    reader.onerror = reject;
+                    reader.readAsDataURL(blob);
+                });
+            })
+            .then(function(dataUrl) { clearTimeout(timer); return dataUrl; })
+            .catch(function() { clearTimeout(timer); return null; });
+    }
+
+    function withFavicons(callback) {
+        var wanted = [];
+        nodes.get().forEach(function(node) {
+            if (typeof node.image !== 'string' || !/^https?:/.test(node.image)) return;
+            if (node.image in faviconData) return;
+            if (wanted.indexOf(node.image) === -1) wanted.push(node.image);
+        });
+
+        if (!wanted.length) { callback(); return; }
+        showToast("Fetching " + wanted.length + " site icon(s)...", "info");
+        Promise.all(wanted.map(function(url) {
+            return fetchAsDataUrl(url).then(function(data) { faviconData[url] = data; });
+        })).then(callback);
+    }
+
     function exportableImage(node) {
         if (typeof node.image === 'string' && node.image.indexOf('data:') === 0) return node.image;
+        if (typeof node.image === 'string' && faviconData[node.image]) return faviconData[node.image];
         var config = ENTITY_CONFIG[node.details && node.details.TypeKey];
         if (!config) return null;
         var tags = node.tags || [];
         var color = tags.length > 0 ? tags[tags.length - 1].color : config.color;
         return createIconUrl(iconPathFor(node.details.TypeKey, node.details, config), color,
                              badgeCountFor(node.details));
+    }
+
+    // How many entities ended up drawn with their kind's icon because the
+    // site would not hand its favicon over.
+    function faviconsMissed() {
+        return nodes.get().filter(function(node) {
+            return typeof node.image === 'string' && /^https?:/.test(node.image) && !faviconData[node.image];
+        }).length;
+    }
+
+    function reportMissedFavicons() {
+        var missed = faviconsMissed();
+        if (missed) showToast(missed + " site icon(s) could not be fetched: drawn with their category icon.", "info");
     }
 
     function graphSVGMarkup() {

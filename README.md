@@ -157,6 +157,16 @@ for an established one. Right-clicking an entity switches it either
 way without reopening the form. A case export that calls a node
 `candidate`, `suspected` or `unverified` is read as a lead.
 
+Clicking an entity leaves its own links standing, drawn heavier, and
+fades everything else, which is what makes a crowded case readable:
+on a graph of any size the lines cross, and following one by eye is
+otherwise hopeless. Clicking the background brings it all back.
+
+The arrange button lays the case out as rings around its most
+connected entity, which is the layout with the fewest crossings. The
+sort button groups entities by kind instead, at the cost of long links
+across the graph.
+
 Several links between the same two entities are bowed to either side
 so each keeps a path of its own, on the graph and in the exports,
 rather than being drawn one on top of the other and read as a single
@@ -167,10 +177,11 @@ they do.
 
 `Export PNG` and `Export SVG` are both drawn from the entity positions
 rather than copied off the screen, and both carry their images inside
-the file: an entity whose favicon was fetched from a site is drawn with
-the icon for its kind instead. A case that fetched favicons can
-therefore still be exported, where copying the screen was refused
-outright by the browser.
+the file. A favicon shown on the graph is fetched once at export time
+and embedded; a site that will not serve its icon to a script leaves
+that entity drawn with the icon for its kind, and the export says how
+many. A case that fetched favicons can therefore still be exported,
+where copying the screen was refused outright by the browser.
 
 ## Importing a case
 

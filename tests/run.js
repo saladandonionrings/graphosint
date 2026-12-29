@@ -43,15 +43,18 @@ function serve(directory) {
 /**
  * A second origin, standing in for the favicon host the app fetches from.
  * Drawing its image taints the graph canvas for good, which is what used
- * to block the PNG export.
+ * to block the PNG export. /open is served to scripts as well, the way a
+ * site that sets CORS does; /closed is not, like one that does not.
  */
 function serveIcons() {
-    const pixels = Buffer.from(
-        'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAIklEQVR42mP8z8BQz0AEYBxVSF+' +
-        'FjAxkAhY0W0cV0lchAFXuAf+tp95hAAAAAElFTkSuQmCC', 'base64');
+    const icon = Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64">' +
+        '<rect width="64" height="64" fill="#00E5FF"/></svg>');
     const server = http.createServer((request, response) => {
-        response.writeHead(200, { 'Content-Type': 'image/png' });
-        response.end(pixels);
+        const headers = { 'Content-Type': 'image/svg+xml' };
+        if (request.url.indexOf('/open/') === 0) headers['Access-Control-Allow-Origin'] = '*';
+        response.writeHead(200, headers);
+        response.end(icon);
     });
     return new Promise(resolve => server.listen(ICON_PORT, '127.0.0.1', () => resolve(server)));
 }
@@ -817,6 +820,66 @@ async function main() {
             await page.close();
         }
 
+        console.log('following one entity through a crowded case');
+        {
+            const page = await freshPage(browser, null);
+            const focus = await page.evaluate(async () => {
+                const make = (id, type, value) => {
+                    const data = buildNodeData(type, value, '', null);
+                    data.id = id; data.tags = []; data.photos = [];
+                    nodes.add(data);
+                };
+                make('hub', 'person', 'Camille Berthier');
+                const kinds = ['email', 'phone', 'id', 'address', 'company', 'server', 'note'];
+                const links = [];
+                for (let i = 0; i < 18; i++) {
+                    make('n' + i, kinds[i % kinds.length], kinds[i % kinds.length] + '-' + i);
+                    links.push({ id: 'h' + i, from: 'hub', to: 'n' + i });
+                }
+                // A link carrying the colour of its relation, to be sure the
+                // fade does not repaint it.
+                links.push({ id: 'rel', from: 'n0', to: 'n1', label: 'FATHER',
+                             color: { color: '#8B5CF6' }, font: edgeFontTheme() });
+                edges.add(links);
+                await new Promise(r => setTimeout(r, 4000));
+
+                const opacityOf = id => {
+                    const colour = edges.get(id).color;
+                    return colour && colour.opacity !== undefined ? colour.opacity : 1;
+                };
+                const before = opacityOf('h3');
+                focusOnNeighbours('n3');
+                await new Promise(r => setTimeout(r, 300));
+
+                const read = () => ({
+                    ownLink: opacityOf('h3'),
+                    ownWidth: edges.get('h3').width,
+                    otherLink: opacityOf('h5'),
+                    neighbour: nodes.get('hub').opacity,
+                    stranger: nodes.get('n7').opacity,
+                    relationColour: edges.get('rel').color.color
+                });
+                const during = read();
+
+                clearNeighbourFocus();
+                await new Promise(r => setTimeout(r, 300));
+                const after = read();
+                return { before, during, after };
+            });
+
+            check('nothing is faded to start with', focus.before, 1);
+            check('the links of the entity picked stand out', focus.during.ownLink, 1);
+            check('and are drawn heavier', focus.during.ownWidth, 4);
+            check('every other link fades', focus.during.otherLink < 0.2, true);
+            check('what it is attached to stays lit', focus.during.neighbour, 1);
+            check('the rest of the case fades', focus.during.stranger < 0.2, true);
+            check('a link keeps the colour of its relation', focus.during.relationColour, '#8B5CF6');
+            check('unpicking brings everything back', focus.after.otherLink, 1);
+            check('at its own weight', focus.after.ownWidth, 2);
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
         console.log('several links between the same two entities');
         {
             const page = await freshPage(browser, null);
@@ -898,15 +961,15 @@ async function main() {
                 const realClick = HTMLAnchorElement.prototype.click;
                 HTMLAnchorElement.prototype.click = function() { grabbed = { name: this.download, href: this.href }; };
 
-                const handle = buildNodeData('id', 'kamiberth', 'x.com', null);
-                handle.id = 'u1'; handle.tags = []; handle.photos = [];
-                handle.shape = 'image';
-                handle.image = 'http://127.0.0.1:' + iconPort + '/favicon.png';
-                nodes.add(handle);
-                const mail = buildNodeData('email', 'camille@example.com', '', null);
-                mail.id = 'e1'; mail.tags = []; mail.photos = [];
-                nodes.add(mail);
-                edges.add({ id: 'x1', from: 'u1', to: 'e1' });
+                const site = (id, where) => {
+                    const data = buildNodeData('id', id, 'x.com', null);
+                    data.id = id; data.tags = []; data.photos = [];
+                    data.shape = 'image';
+                    data.image = 'http://127.0.0.1:' + iconPort + where;
+                    nodes.add(data);
+                };
+                site('shared', '/open/favicon.svg');
+                site('withheld', '/closed/favicon.svg');
                 await new Promise(r => setTimeout(r, 3000));
 
                 // The live canvas is tainted by now: reading it back throws.
@@ -915,7 +978,7 @@ async function main() {
                 catch (err) { liveCanvasReadable = false; }
 
                 exportPNG();
-                await new Promise(r => setTimeout(r, 2500));
+                await new Promise(r => setTimeout(r, 4000));
                 HTMLAnchorElement.prototype.click = realClick;
                 window.showToast = realToast;
 
@@ -929,28 +992,36 @@ async function main() {
                             const ctx = canvas.getContext('2d');
                             ctx.drawImage(img, 0, 0);
                             const data = ctx.getImageData(0, 0, img.width, img.height).data;
-                            let lit = 0, pink = 0;
+                            let lit = 0, favicon = 0, glyph = 0;
                             for (let i = 0; i < data.length; i += 4) {
                                 const r = data[i], g = data[i + 1], b = data[i + 2];
                                 if (r > 40 || g > 40 || b > 40) lit++;
-                                // The handle's own glyph colour, drawn in place
-                                // of the favicon that cannot be carried.
-                                if (r > 200 && g > 70 && g < 150 && b > 140) pink++;
+                                // The favicon the site handed over.
+                                if (r < 90 && g > 180 && b > 180) favicon++;
+                                // The handle's own colour, for the one it did not.
+                                if (r > 200 && g > 70 && g < 150 && b > 140) glyph++;
                             }
-                            resolve({ lit, pink });
+                            resolve({ lit, favicon, glyph });
                         };
                         img.onerror = () => resolve(null);
                         img.src = grabbed.href;
                     });
                 }
-                return { toasts, liveCanvasReadable, name: grabbed && grabbed.name, drawn };
+                return {
+                    toasts, liveCanvasReadable, name: grabbed && grabbed.name, drawn,
+                    missed: faviconsMissed()
+                };
             }, ICON_PORT);
 
             check('the live canvas really is tainted', exported.liveCanvasReadable, false);
-            check('the export still succeeds', exported.toasts, ['success: PNG export complete.']);
+            check('the export still succeeds', exported.toasts.indexOf('success: PNG export complete.') !== -1, true);
             check('a PNG comes out', exported.name, 'GraphOSINT-export.png');
             check('with the case drawn in it', exported.drawn && exported.drawn.lit > 2000, true);
-            check('the entity standing in its own colours', exported.drawn && exported.drawn.pink > 300, true);
+            check('the favicon a site hands over is in the file',
+                exported.drawn && exported.drawn.favicon > 500, true);
+            check('the one it withholds falls back to the category icon',
+                exported.drawn && exported.drawn.glyph > 300, true);
+            check('and the fallback is reported', exported.missed, 1);
             check('no errors', page.errors, []);
             await page.close();
         }
