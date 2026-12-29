@@ -307,6 +307,44 @@ async function main() {
             await page.close();
         }
 
+        console.log('an entity of no particular kind');
+        {
+            const page = await freshPage(browser, null);
+            const made = await page.evaluate(async () => {
+                openNodeModalAtPos();
+                document.getElementById('nodeType').value = 'other';
+                syncTypeFields();
+                const offered = document.querySelectorAll('#icon-grid .icon-pick').length;
+                document.querySelector('[data-icon="vehicle"]').click();
+                document.getElementById('nodeValue').value = 'Renault Clio AB-123-CD';
+                saveNewNode();
+                await new Promise(r => setTimeout(r, 1200));
+                const node = nodes.get()[0];
+                openSidebarFor(node.id);
+                return {
+                    offered: offered,
+                    icon: node.details.Icon,
+                    drawnWithIt: node.image.indexOf(encodeURIComponent('M18.92 6.01')) !== -1,
+                    panelMentionsIcon: /Icon/i.test(document.getElementById('sidebar-content').textContent)
+                };
+            });
+            check('several icons are offered', made.offered > 8, true);
+            check('the pick is kept', made.icon, 'vehicle');
+            check('and is what the entity is drawn with', made.drawnWithIt, true);
+            check('the pick is not shown as a fact about the entity', made.panelMentionsIcon, false);
+
+            await page.reload();
+            await page.waitForTimeout(4000);
+            const back = await page.evaluate(() => {
+                const node = nodes.get()[0];
+                return { icon: node.details.Icon, drawnWithIt: node.image.indexOf(encodeURIComponent('M18.92 6.01')) !== -1 };
+            });
+            check('a refresh keeps the pick', back.icon, 'vehicle');
+            check('and keeps drawing it', back.drawnWithIt, true);
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
         console.log('creating never deletes');
         {
             const page = await freshPage(browser, null);

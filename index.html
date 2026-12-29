@@ -14,6 +14,16 @@
            is gone from it, not just disabled. */
         html.viewer [data-editing] { display: none !important; }
         #mynetwork.linking { cursor: crosshair; }
+        .icon-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+        .icon-pick {
+            display: flex; align-items: center; justify-content: center;
+            aspect-ratio: 1; padding: 0; cursor: pointer;
+            background: var(--bg-canvas); border: 1px solid var(--border);
+            border-radius: 4px;
+        }
+        .icon-pick svg { width: 18px; height: 18px; }
+        .icon-pick:hover { border-color: var(--text-muted); }
+        .icon-pick.active { border-color: #DC2626; background: rgba(220, 38, 38, 0.12); }
         .link-line { display: flex; align-items: flex-start; gap: 6px; }
         .link-line + .link-line { margin-top: 6px; }
         .link-line > a, .link-line > span { flex: 1; min-width: 0; }
@@ -468,6 +478,7 @@
                     <option value="id">Username</option>
                     <option value="bank">Bank Information</option>
                     <option value="note">Note</option>
+                    <option value="other">Other</option>
                 </select>
 
             <div style="display: none;">
@@ -494,6 +505,10 @@
                     <option value="zepeto.me">
                 </datalist>
             </div>
+            </div>
+            <div class="form-group" id="icon-group" style="display: none;">
+                <label class="form-label">Icon</label>
+                <div class="icon-grid" id="icon-grid"></div>
             </div>
             <div class="form-group">
                 <label class="form-label" id="valueLabel">Value</label>
@@ -862,6 +877,7 @@
             bank:    { title: 'FINANCE', color: '#64748B', path: 'M20 4H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V6c0-1.11-.89-2-2-2zm0 14H4v-6h16v6zm0-10H4V6h16v2z' },
             school:  { title: 'SCHOOL', color: '#6366F1', path: 'M5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82zM12 3 1 9l11 6 9-4.91V17h2V9L12 3z' },
             workplace:{ title: 'WORKPLACE', color: '#92400E', path: 'M20 6h-4V4c0-1.11-.89-2-2-2h-4c-1.11 0-2 .89-2 2v2H4c-1.11 0-1.99.89-1.99 2L2 19c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-6 0h-4V4h4v2z' },
+            other:   { title: 'OTHER', color: '#DC2626', path: 'M12 2 2 7l10 5 10-5-10-5zm0 7.5L4.21 7 12 3.5 19.79 7 12 9.5zM2 17l10 5 10-5-2.17-1.09L12 19.5 4.17 15.91 2 17zm0-5 10 5 10-5-2.17-1.09L12 14.5 4.17 10.91 2 12z' },
             note:    { title: 'NOTE', color: '#71717A', path: 'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zM16 18H8v-2h8v2zM16 14H8v-2h8v2zM13 9V3.5L18.5 9H13z' }
         };
 
@@ -1282,6 +1298,58 @@
     }
 
     // --- THEME ---
+    // An entity that is none of the other kinds carries the icon the person
+    // picked for it, so a vehicle, an object or an event reads at a glance.
+    var OTHER_ICONS = [
+        { key: 'shapes',   label: 'Generic',  path: ENTITY_CONFIG.other.path },
+        { key: 'star',     label: 'Star',     path: 'M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z' },
+        { key: 'flag',     label: 'Flag',     path: 'M14.4 6 14 4H5v17h2v-7h5.6l.4 2h7V6z' },
+        { key: 'place',    label: 'Place',    path: 'M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5c-1.38 0-2.5-1.12-2.5-2.5s1.12-2.5 2.5-2.5 2.5 1.12 2.5 2.5-1.12 2.5-2.5 2.5z' },
+        { key: 'vehicle',  label: 'Vehicle',  path: 'M18.92 6.01C18.72 5.42 18.16 5 17.5 5h-11c-.66 0-1.21.42-1.42 1.01L3 12v8c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-1h12v1c0 .55.45 1 1 1h1c.55 0 1-.45 1-1v-8l-2.08-5.99zM6.5 16c-.83 0-1.5-.67-1.5-1.5S5.67 13 6.5 13s1.5.67 1.5 1.5S7.33 16 6.5 16zm11 0c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zM5 11l1.5-4.5h11L19 11H5z' },
+        { key: 'key',      label: 'Key',      path: 'M21 10h-8.35C11.83 7.67 9.61 6 7 6c-3.31 0-6 2.69-6 6s2.69 6 6 6c2.61 0 4.83-1.67 5.65-4H13l2 2 2-2 2 2 4-4.05L21 10zM7 15c-1.65 0-3-1.35-3-3s1.35-3 3-3 3 1.35 3 3-1.35 3-3 3z' },
+        { key: 'lock',     label: 'Lock',     path: 'M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z' },
+        { key: 'camera',   label: 'Camera',   path: 'M9 2 7.17 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2h-3.17L15 2H9zm3 15c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5z' },
+        { key: 'event',    label: 'Event',    path: 'M17 12h-5v5h5v-5zM16 1v2H8V1H6v2H5c-1.11 0-1.99.9-1.99 2L3 19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2h-1V1h-2zm3 18H5V8h14v11z' },
+        { key: 'box',      label: 'Object',   path: 'M20 2H4c-1 0-2 .9-2 2v3.01c0 .72.43 1.34 1 1.69V20c0 1.1 1.1 2 2 2h14c.9 0 2-.9 2-2V8.7c.57-.35 1-.97 1-1.69V4c0-1.1-1-2-2-2zm-5 12H9v-2h6v2zm5-7H4V4h16v3z' },
+        { key: 'shield',   label: 'Shield',   path: 'M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z' },
+        { key: 'tool',     label: 'Tool',     path: 'M22.7 19l-9.1-9.1c.9-2.3.4-5-1.5-6.9-2-2-5-2.4-7.4-1.3L9 6 6 9 1.6 4.7C.4 7.1.9 10.1 2.9 12.1c1.9 1.9 4.6 2.4 6.9 1.5l9.1 9.1c.4.4 1 .4 1.4 0l2.3-2.3c.5-.4.5-1.1.1-1.4z' },
+        { key: 'cloud',    label: 'Cloud',    path: 'M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z' },
+        { key: 'alert',    label: 'Alert',    path: 'M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z' },
+        { key: 'idea',     label: 'Lead',     path: 'M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z' },
+        { key: 'document', label: 'Document', path: ENTITY_CONFIG.note.path }
+    ];
+
+    var modalIcon = OTHER_ICONS[0].key;
+
+    function renderIconGrid() {
+        var grid = document.getElementById('icon-grid');
+        grid.innerHTML = OTHER_ICONS.map(function(icon) {
+            return '<button type="button" class="icon-pick' + (icon.key === modalIcon ? ' active' : '') +
+                   '" data-icon="' + icon.key + '" title="' + icon.label + '">' +
+                   '<svg viewBox="0 0 24 24" fill="' + ENTITY_CONFIG.other.color + '"><path d="' + icon.path + '"></path></svg>' +
+                   '</button>';
+        }).join('');
+        grid.querySelectorAll('[data-icon]').forEach(function(button) {
+            button.addEventListener('click', function() {
+                modalIcon = button.getAttribute('data-icon');
+                renderIconGrid();
+            });
+        });
+    }
+
+    function iconByKey(key) {
+        for (var i = 0; i < OTHER_ICONS.length; i++) {
+            if (OTHER_ICONS[i].key === key) return OTHER_ICONS[i];
+        }
+        return OTHER_ICONS[0];
+    }
+
+    // What an entity is drawn with: its own pick when it has one.
+    function iconPathFor(type, details, config) {
+        if (type === 'other' && details && details.Icon) return iconByKey(details.Icon).path;
+        return config.path;
+    }
+
     // The shape of a node label, which vis reads in full: a font given
     // without it, as an imported entity may be, leaves vis reading fields
     // that are not there.
@@ -1328,7 +1396,7 @@
             // The image shape without an image is what vis refuses, so one is
             // always drawn here unless the entity carries a fetched favicon.
             var fetched = typeof n.image === 'string' && /^https?:/.test(n.image);
-            if (!fetched) update.image = createIconUrl(config.path, color);
+            if (!fetched) update.image = createIconUrl(iconPathFor(n.details.TypeKey, n.details, config), color);
             return update;
         }));
     }
@@ -1840,7 +1908,8 @@
     const VALUE_LABELS = {
         address:   { label: 'Street address', placeholder: 'ex: 12 rue des Lilas' },
         school:    { label: 'School name', placeholder: 'ex: Lycee Victor Hugo' },
-        workplace: { label: 'Workplace name', placeholder: 'ex: Groupe NGE' }
+        workplace: { label: 'Workplace name', placeholder: 'ex: Groupe NGE' },
+        other:     { label: 'Name', placeholder: 'ex: Renault Clio, grey, AB-123-CD' }
     };
 
     // Which classifications carry a list of sites, and what it is called.
@@ -1876,6 +1945,10 @@
             document.getElementById(spec.group).style.display = active ? 'block' : 'none';
             if (!active) Object.keys(spec.fields).forEach(id => writeField(id, ''));
         });
+
+        var picking = type === 'other';
+        document.getElementById('icon-group').style.display = picking ? 'block' : 'none';
+        if (picking) renderIconGrid();
 
         var siteLabel = SITE_LIST_LABELS[type];
         document.getElementById('sites-group').style.display = siteLabel ? 'block' : 'none';
@@ -2132,6 +2205,7 @@
         setModalLinks([]);
         setModalSites([]);
         typeChosenByHand = false;
+        modalIcon = OTHER_ICONS[0].key;
         syncTypeFields();
         document.getElementById('nodeModal').style.display = 'flex';
         document.getElementById('nodeValue').focus();
@@ -2209,7 +2283,7 @@
             });
 
             for (const [key, value] of Object.entries(sourceNode.details)) {
-                if(key !== "TypeKey" && key !== "Classification" && key !== "Link" && key !== "Links" && key !== "Registered On") {
+                if(key !== "TypeKey" && key !== "Classification" && key !== "Icon" && key !== "Link" && key !== "Links" && key !== "Registered On") {
                      if(!targetNode.details[key]) {
                          targetNode.details[key] = value; // Add missing info
                      } else if (targetNode.details[key] !== value) {
@@ -2261,6 +2335,7 @@
         setModalSites(sitesOf(node.details));
         // The entity already has a type: detection must not override it.
         typeChosenByHand = true;
+        modalIcon = node.details.Icon ? iconByKey(node.details.Icon).key : OTHER_ICONS[0].key;
         syncTypeFields();
         fillTypeFields(type, node.details);
         syncGaiaField();
@@ -2387,7 +2462,7 @@
         if (type === 'id' && platform) {
             imgUrl = `https://icon.horse/icon/${platform}`;
         } else {
-            imgUrl = createIconUrl(config.path, config.color);
+            imgUrl = createIconUrl(iconPathFor(type, extraDetails, config), config.color);
         }
 
         var nodeData = {
@@ -2433,7 +2508,9 @@
             var extraSites = type === 'id' ? modalSites.slice(1) : [];
 
             var center = rightClickPos ? rightClickPos : network.getViewPosition();
-            var nodeData = buildNodeData(type, value, platform, readTypeFields(type));
+            var ownFields = readTypeFields(type);
+            if (type === 'other') ownFields.Icon = modalIcon;
+            var nodeData = buildNodeData(type, value, platform, ownFields);
             var ownLinks = modalLinks.slice();
             if (type === 'id' && modalSites.length && modalSites[0].link) ownLinks.push(modalSites[0].link);
             ownLinks = dedupeLinks(ownLinks);
@@ -2549,7 +2626,7 @@
 
             if (node.details) {
                 for (const [key, value] of Object.entries(node.details)) {
-                    if (key === "TypeKey" || key === "Notes" || key === "Classification") continue;
+                    if (key === "TypeKey" || key === "Notes" || key === "Classification" || key === "Icon") continue;
                     // One entity can hold both the old single link and a list
                     // after an import: the list already covers both.
                     if (key === "Link" && Array.isArray(node.details.Links)) continue;
