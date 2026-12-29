@@ -176,6 +176,24 @@
         .tag-add-row button:hover { background: #2563EB; }
 
         /* --- PHOTOS --- */
+        .frame-stage {
+            position: relative; width: 276px; height: 276px; margin: 0 auto;
+            overflow: hidden; border-radius: 8px; background: var(--bg-canvas);
+            cursor: grab; touch-action: none; user-select: none;
+        }
+        .frame-stage.dragging { cursor: grabbing; }
+        .frame-stage img { position: absolute; transform-origin: top left; pointer-events: none; }
+        .frame-mask {
+            position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+            box-shadow: 0 0 0 999px rgba(9, 9, 11, 0.72);
+            border: 2px solid rgba(255, 255, 255, 0.5);
+        }
+        .frame-zoom { width: 100%; accent-color: var(--accent); }
+        .frame-hint { color: var(--text-muted); font-size: 0.75rem; text-align: center; margin: 10px 0 0; }
+        .photo-thumb .thumb-frame {
+            left: 4px; right: auto; width: 18px; height: 18px;
+        }
+        .photo-thumb.is-face { outline: 2px solid var(--accent); outline-offset: -2px; }
         .photo-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-bottom: 20px; }
         .photo-thumb { position: relative; aspect-ratio: 1; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); cursor: pointer; }
         .photo-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
@@ -460,6 +478,24 @@
         <div id="contextMenu" class="context-menu"></div>
     </div>
 
+    <div class="modal-overlay" id="frameModal">
+        <div class="modal-box" style="max-width: 340px;">
+            <h3 class="modal-title"><i class="ph-fill ph-crop"></i> Frame the photo</h3>
+            <div class="frame-stage" id="frameStage">
+                <img id="frameImage" alt="">
+                <div class="frame-mask"></div>
+            </div>
+            <div class="form-group" style="margin-top: 14px;">
+                <label class="form-label">Zoom</label>
+                <input type="range" id="frameZoom" min="100" max="300" value="100" class="frame-zoom">
+            </div>
+            <p class="frame-hint">Drag the photo to choose what the circle shows.</p>
+            <div class="modal-actions">
+                <button class="btn-modal btn-cancel" onclick="closeFraming()">Cancel</button>
+                <button class="btn-modal btn-confirm" onclick="saveFraming()">Use this framing</button>
+            </div>
+        </div>
+    </div>
     <div class="modal-overlay" id="nodeModal">
         <div class="modal-box">
             <h3 class="modal-title"><i class="ph-fill ph-cube"></i> New Entity</h3>
@@ -729,13 +765,18 @@
         function badgeMarkup(count, viewSize) {
             if (!count || count < 1) return '';
             var text = count > 99 ? '99+' : String(count);
-            var radius = viewSize * 0.25;
-            var cx = viewSize - radius * 0.85;
-            var cy = radius * 0.85;
+
+            // Sized and placed to sit whole inside the icon's own box: hung
+            // over the corner the way a phone does it, it came back clipped
+            // by the edge of the drawing.
+            var radius = viewSize * 0.23;
+            var stroke = viewSize * 0.05;
             var half = Math.max(radius, radius * 0.45 * text.length + radius * 0.3);
+            var cx = viewSize - half - stroke / 2;
+            var cy = radius + stroke / 2;
             return '<rect x="' + (cx - half) + '" y="' + (cy - radius) + '" rx="' + radius + '"' +
                    ' width="' + (half * 2) + '" height="' + (radius * 2) + '"' +
-                   ' fill="#EF4444" stroke="#09090B" stroke-width="' + (viewSize * 0.055) + '"/>' +
+                   ' fill="#EF4444" stroke="#09090B" stroke-width="' + stroke + '"/>' +
                    '<text x="' + cx + '" y="' + cy + '" text-anchor="middle" dy=".36em"' +
                    ' font-family="monospace" font-size="' + (radius * 1.25) + '" font-weight="700"' +
                    ' fill="#FFFFFF">' + text + '</text>';
@@ -1312,7 +1353,10 @@
 
     }
 
-    document.addEventListener('DOMContentLoaded', initGraph);
+    document.addEventListener('DOMContentLoaded', function() {
+        initGraph();
+        bindFramingStage();
+    });
 
     // --- NEIGHBOR HIGHLIGHT ON HOVER ---
     var HOVER_DIM_OPACITY = 0.15;
@@ -1501,6 +1545,11 @@
     // an entity has one it is worn as the entity's face, cut to a circle.
     function faceOf(node) {
         var photos = node && Array.isArray(node.photos) ? node.photos : [];
+        // The framed cut, as long as the photo it came from is still here.
+        if (node && node.face && node.face.dataUrl &&
+            photos.some(function(p) { return p.id === node.face.photoId; })) {
+            return node.face.dataUrl;
+        }
         var first = photos.find(function(p) { return p && /^data:image\//.test(p.dataUrl); });
         return first ? first.dataUrl : null;
     }
@@ -3248,6 +3297,149 @@
             applyTagColor(nodeId, (node.tags || []).filter(t => t.id !== tagId));
         }
 
+        // --- HOW A PHOTO SITS IN ITS CIRCLE ---
+        // The face drawn on the graph is a square cut from the photo. It is
+        // built once, when the photo is added or reframed, so drawing the
+        // graph never waits on an image to load.
+        var FACE_SIZE = 256;
+        var framing = null;
+
+        function makeFace(dataUrl, frame) {
+            return new Promise(function(resolve, reject) {
+                var img = new Image();
+                img.onload = function() {
+                    var size = FACE_SIZE;
+                    var canvas = document.createElement('canvas');
+                    canvas.width = canvas.height = size;
+                    var ctx = canvas.getContext('2d');
+
+                    // Cover: the photo fills the square whatever its shape,
+                    // cropped rather than squashed.
+                    var cover = Math.max(size / img.width, size / img.height);
+                    var scale = cover * ((frame && frame.zoom) || 1);
+                    var w = img.width * scale, h = img.height * scale;
+                    ctx.drawImage(img,
+                        (size - w) / 2 + ((frame && frame.offsetX) || 0) * size,
+                        (size - h) / 2 + ((frame && frame.offsetY) || 0) * size,
+                        w, h);
+                    resolve(canvas.toDataURL('image/jpeg', 0.85));
+                };
+                img.onerror = reject;
+                img.src = dataUrl;
+            });
+        }
+
+        // Keeps the photo covering the circle however far it is dragged.
+        function clampFrame(frame, img) {
+            var cover = Math.max(1 / img.naturalWidth, 1 / img.naturalHeight);
+            var w = img.naturalWidth * cover * frame.zoom;
+            var h = img.naturalHeight * cover * frame.zoom;
+            var roomX = Math.max(0, (w - 1) / 2);
+            var roomY = Math.max(0, (h - 1) / 2);
+            frame.offsetX = Math.max(-roomX, Math.min(roomX, frame.offsetX));
+            frame.offsetY = Math.max(-roomY, Math.min(roomY, frame.offsetY));
+            return frame;
+        }
+
+        function drawFramingPreview() {
+            if (!framing) return;
+            var stage = document.getElementById('frameStage');
+            var img = document.getElementById('frameImage');
+            var box = stage.clientWidth;
+            clampFrame(framing.frame, img);
+
+            var cover = Math.max(box / img.naturalWidth, box / img.naturalHeight);
+            var scale = cover * framing.frame.zoom;
+            var w = img.naturalWidth * scale, h = img.naturalHeight * scale;
+            img.style.width = w + 'px';
+            img.style.height = h + 'px';
+            img.style.left = ((box - w) / 2 + framing.frame.offsetX * box) + 'px';
+            img.style.top = ((box - h) / 2 + framing.frame.offsetY * box) + 'px';
+        }
+
+        function bindFramingStage() {
+            var stage = document.getElementById('frameStage');
+            var dragging = false, lastX = 0, lastY = 0;
+
+            stage.addEventListener('pointerdown', function(e) {
+                if (!framing) return;
+                dragging = true; lastX = e.clientX; lastY = e.clientY;
+                stage.classList.add('dragging');
+                stage.setPointerCapture(e.pointerId);
+            });
+            stage.addEventListener('pointermove', function(e) {
+                if (!dragging || !framing) return;
+                var box = stage.clientWidth;
+                framing.frame.offsetX += (e.clientX - lastX) / box;
+                framing.frame.offsetY += (e.clientY - lastY) / box;
+                lastX = e.clientX; lastY = e.clientY;
+                drawFramingPreview();
+            });
+            ['pointerup', 'pointercancel'].forEach(function(name) {
+                stage.addEventListener(name, function() { dragging = false; stage.classList.remove('dragging'); });
+            });
+            stage.addEventListener('wheel', function(e) {
+                if (!framing) return;
+                e.preventDefault();
+                var zoom = Math.max(1, Math.min(3, framing.frame.zoom - e.deltaY * 0.0015));
+                framing.frame.zoom = zoom;
+                document.getElementById('frameZoom').value = Math.round(zoom * 100);
+                drawFramingPreview();
+            }, { passive: false });
+
+            document.getElementById('frameZoom').addEventListener('input', function(e) {
+                if (!framing) return;
+                framing.frame.zoom = Number(e.target.value) / 100;
+                drawFramingPreview();
+            });
+        }
+
+        function openFraming(nodeId, photoId) {
+            var node = nodes.get(nodeId);
+            if (!node) return;
+            var photo = (node.photos || []).find(function(p) { return p.id === photoId; });
+            if (!photo) return;
+
+            var kept = node.face && node.face.photoId === photoId && node.face.frame
+                ? Object.assign({}, node.face.frame)
+                : { zoom: 1, offsetX: 0, offsetY: 0 };
+            framing = { nodeId: nodeId, photoId: photoId, frame: kept };
+
+            var img = document.getElementById('frameImage');
+            img.onload = function() {
+                document.getElementById('frameZoom').value = Math.round(kept.zoom * 100);
+                drawFramingPreview();
+            };
+            img.src = photo.dataUrl;
+            document.getElementById('frameModal').style.display = 'flex';
+        }
+
+        function closeFraming() {
+            framing = null;
+            document.getElementById('frameModal').style.display = 'none';
+        }
+
+        function saveFraming() {
+            if (!framing) return;
+            var pending = framing;
+            var node = nodes.get(pending.nodeId);
+            var photo = node && (node.photos || []).find(function(p) { return p.id === pending.photoId; });
+            if (!photo) { closeFraming(); return; }
+
+            makeFace(photo.dataUrl, pending.frame).then(function(dataUrl) {
+                nodes.update({
+                    id: pending.nodeId,
+                    face: { photoId: pending.photoId, frame: pending.frame, dataUrl: dataUrl }
+                });
+                refreshNodeIcons();
+                openSidebar(nodes.get(pending.nodeId));
+                showToast("Framing saved.", "success");
+            }).catch(function() {
+                showToast("Could not read that photo.", "error");
+            });
+            closeFraming();
+        }
+
         // --- PHOTOS ---
         // Downscales an uploaded image before it's embedded as a data URI,
         // since several full-resolution photos per entity would quickly
@@ -3296,6 +3488,8 @@
                 img.addEventListener('click', function() { openLightbox(photo.dataUrl); });
                 thumb.appendChild(img);
 
+                if (node.face && node.face.photoId === photo.id) thumb.classList.add('is-face');
+
                 if (!viewerMode) {
                     var removeBtn = document.createElement('button');
                     removeBtn.innerHTML = '<i class="ph ph-x"></i>';
@@ -3304,6 +3498,16 @@
                         removePhotoFromNode(node.id, photo.id);
                     });
                     thumb.appendChild(removeBtn);
+
+                    var frameBtn = document.createElement('button');
+                    frameBtn.className = 'thumb-frame';
+                    frameBtn.title = 'Frame this photo on the graph';
+                    frameBtn.innerHTML = '<i class="ph ph-crop"></i>';
+                    frameBtn.addEventListener('click', function(e) {
+                        e.stopPropagation();
+                        openFraming(node.id, photo.id);
+                    });
+                    thumb.appendChild(frameBtn);
                 }
 
                 grid.appendChild(thumb);
@@ -3344,11 +3548,26 @@
             Promise.all(files.map(f => resizeImageFile(f, 1000))).then(function(dataUrls) {
                 var node = nodes.get(nodeId);
                 if (!node) return;
-                var photos = (node.photos || []).concat(dataUrls.map(url => ({ id: generateSafeUUID(), dataUrl: url })));
+                var added = dataUrls.map(url => ({ id: generateSafeUUID(), dataUrl: url }));
+                var photos = (node.photos || []).concat(added);
                 nodes.update({ id: nodeId, photos: photos });
-                refreshNodeIcons();
                 showToast(`${dataUrls.length} photo(s) added.`, "success");
-                openSidebar(nodes.get(nodeId));
+
+                // The first photo becomes the face straight away, centred,
+                // so a wide photo is cropped rather than squashed into the
+                // circle. The framing can be changed afterwards.
+                var current = nodes.get(nodeId);
+                var hasFace = current.face && photos.some(p => p.id === current.face.photoId);
+                if (hasFace) { refreshNodeIcons(); openSidebar(current); return; }
+
+                makeFace(added[0].dataUrl, null).then(function(face) {
+                    nodes.update({ id: nodeId, face: { photoId: added[0].id, frame: { zoom: 1, offsetX: 0, offsetY: 0 }, dataUrl: face } });
+                    refreshNodeIcons();
+                    openSidebar(nodes.get(nodeId));
+                }).catch(function() {
+                    refreshNodeIcons();
+                    openSidebar(nodes.get(nodeId));
+                });
             }).catch(function() {
                 showToast("Could not read one of the selected files.", "error");
             });
@@ -3358,8 +3577,23 @@
             var node = nodes.get(nodeId);
             if (!node) return;
             var photos = (node.photos || []).filter(p => p.id !== photoId);
-            nodes.update({ id: nodeId, photos: photos });
-            // Its face is gone, so it goes back to the glyph for its kind.
+            var update = { id: nodeId, photos: photos };
+
+            // The face went with it: the next photo takes over, centred, and
+            // with none left the entity goes back to the glyph for its kind.
+            var losingFace = node.face && node.face.photoId === photoId;
+            if (losingFace) update.face = null;
+            nodes.update(update);
+
+            if (losingFace && photos.length) {
+                makeFace(photos[0].dataUrl, null).then(function(face) {
+                    nodes.update({ id: nodeId, face: { photoId: photos[0].id, frame: { zoom: 1, offsetX: 0, offsetY: 0 }, dataUrl: face } });
+                    refreshNodeIcons();
+                    openSidebar(nodes.get(nodeId));
+                });
+                return;
+            }
+
             refreshNodeIcons();
             openSidebar(nodes.get(nodeId));
         }
@@ -3964,7 +4198,12 @@
                         photos: Array.isArray(n.photos) ? n.photos.filter(p => p && /^data:image\//.test(p.dataUrl)).map(p => ({
                             id: p.id ? escapeHTML(String(p.id)) : generateSafeUUID(),
                             dataUrl: p.dataUrl
-                        })) : []
+                        })) : [],
+                        face: n.face && /^data:image\//.test(n.face.dataUrl || '') ? {
+                            photoId: escapeHTML(String(n.face.photoId || '')),
+                            frame: n.face.frame || { zoom: 1, offsetX: 0, offsetY: 0 },
+                            dataUrl: n.face.dataUrl
+                        } : undefined
                     });
                 }
             });

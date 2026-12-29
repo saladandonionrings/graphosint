@@ -85,7 +85,9 @@ accounts.
 
 An entity with a photo wears it as its face, cut to a circle, instead
 of the icon for its kind, in the PNG and SVG exports as well as on
-screen. Removing the photo brings the icon back.
+screen. The crop button on a photo opens a framing view: drag and zoom
+to choose what the circle shows. A wide photo is cropped, never
+squashed. Removing the photo brings the icon back.
 
 The first identity in an empty case is offered as its main focus, and
 is drawn larger with a ring around it. Every identity created after
