@@ -602,6 +602,24 @@
             </div>
             <div id="phone-group" style="display: none;">
                 <div class="form-group">
+                    <label class="form-label">Operator</label>
+                    <input type="text" class="custom-input" id="nodeOperator" list="operatorOptions" placeholder="ex: Orange" autocomplete="off">
+                    <datalist id="operatorOptions">
+                        <option value="Orange">
+                        <option value="SFR">
+                        <option value="Bouygues Telecom">
+                        <option value="Free Mobile">
+                        <option value="Sosh">
+                        <option value="RED by SFR">
+                        <option value="B&amp;You">
+                        <option value="Lycamobile">
+                        <option value="Lebara">
+                        <option value="Prixtel">
+                        <option value="La Poste Mobile">
+                        <option value="Syma Mobile">
+                    </datalist>
+                </div>
+                <div class="form-group">
                     <label class="form-label">Usage</label>
                     <div class="radio-row">
                         <label><input type="radio" name="nodeUsagePhone" value="" checked> Currently in use</label>
@@ -2082,7 +2100,7 @@
             nodeUsageAddress: 'Usage'
         } },
         email:   { group: 'email-group', fields: { nodeUsageEmail: 'Usage', nodeGaiaId: 'GAIA ID' } },
-        phone:   { group: 'phone-group', fields: { nodeUsagePhone: 'Usage' } },
+        phone:   { group: 'phone-group', fields: { nodeOperator: 'Operator', nodeUsagePhone: 'Usage' } },
         school:  { group: 'school-group', fields: { nodeSchoolAddress: 'Address', nodeSchoolFrom: 'From', nodeSchoolTo: 'To' } },
         workplace: { group: 'workplace-group', fields: { nodeWorkplaceAddress: 'Address', nodeWorkplaceFrom: 'From', nodeWorkplaceTo: 'To' } }
     };

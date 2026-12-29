@@ -345,6 +345,7 @@ async function main() {
                 syncTypeFields();
                 const offered = document.getElementById('sites-group').style.display;
                 document.getElementById('nodeValue').value = '+33 6 12 34 56 78';
+                document.getElementById('nodeOperator').value = 'Orange';
                 ['whatsapp.com', 'telegram.org', 'signal.org'].forEach(site => {
                     document.getElementById('nodeSite').value = site;
                     addSiteFromInputs();
@@ -354,14 +355,19 @@ async function main() {
                 const node = nodes.get().find(n => n.details.TypeKey === 'phone');
                 openSidebarFor(node.id);
                 const badge = decodeURIComponent(node.image).match(/>(\d+\+?)<\/text>/);
+                const panelText = document.getElementById('sidebar-content').textContent;
                 return {
                     offered: offered,
                     sites: sitesOf(node.details).length,
                     badge: badge && badge[1],
-                    panel: /Registered on \(3\)/.test(document.getElementById('sidebar-content').textContent)
+                    operator: node.details.Operator,
+                    panelOperator: /Orange/.test(panelText),
+                    panel: /Registered on \(3\)/.test(panelText)
                 };
             });
             check('the phone form offers a site list', number.offered, 'block');
+            check('and keeps its operator', number.operator, 'Orange');
+            check('which the panel shows', number.panelOperator, true);
             check('its sites are kept', number.sites, 3);
             check('it wears the count straight away', number.badge, '3');
             check('and the panel lists them', number.panel, true);
