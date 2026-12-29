@@ -83,6 +83,15 @@ its own account, so each keeps its own favicon, profile link and place
 in the graph, and they collapse under a single handle like any other
 accounts.
 
+An entity with a photo wears it as its face, cut to a circle, instead
+of the icon for its kind. Removing the photo brings the icon back.
+
+The first identity in an empty case is offered as its main focus, and
+is drawn larger with a ring around it. Every identity created after
+that can either take the focus over or be placed in relation to it,
+father, sister, wife, friend and the rest, which draws the link for
+you. Only one identity carries the case at a time.
+
 Sort by category puts every kind of entity in its own block, each
 labelled with what it holds. Counts are worn on the icon: how many
 accounts a collapsed handle stands for, how many sites an address or a
