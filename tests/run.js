@@ -817,6 +817,75 @@ async function main() {
             await page.close();
         }
 
+        console.log('several links between the same two entities');
+        {
+            const page = await freshPage(browser, null);
+            const parallel = await page.evaluate(async () => {
+                const put = (id, type, label, x, y) => {
+                    const data = buildNodeData(type, label, '', null);
+                    data.id = id; data.tags = []; data.photos = [];
+                    data.x = x; data.y = y; data.physics = false;
+                    nodes.add(data);
+                };
+                put('a', 'person', 'Camille', -220, 0);
+                put('b', 'company', 'ACME', 220, 0);
+                edges.add([
+                    { id: 'e1', from: 'a', to: 'b', label: 'WORKS AT', font: edgeFontTheme() },
+                    { id: 'e2', from: 'a', to: 'b', label: 'OWNS', font: edgeFontTheme() },
+                    // Written the other way round, still the same pair.
+                    { id: 'e3', from: 'b', to: 'a', label: 'PAYS', font: edgeFontTheme() }
+                ]);
+                await new Promise(r => setTimeout(r, 3000));
+                network.moveTo({ position: { x: 0, y: 0 }, scale: 1 });
+                await new Promise(r => setTimeout(r, 800));
+
+                const paths = edges.get().map(e => JSON.stringify(e.smooth));
+                const distinct = new Set(paths).size;
+
+                // Count the separate lines crossing a cut clear of the labels.
+                const canvas = document.querySelector('#mynetwork canvas');
+                const ctx = canvas.getContext('2d');
+                const ratio = canvas.width / canvas.clientWidth;
+                const cut = network.canvasToDOM({ x: 120, y: 0 });
+                const strip = ctx.getImageData(
+                    Math.round(cut.x * ratio), Math.round((cut.y - 160) * ratio),
+                    1, Math.round(320 * ratio)).data;
+                let lines = 0, inLine = false;
+                for (let i = 0; i < strip.length; i += 4) {
+                    const r = strip[i], g = strip[i + 1], b = strip[i + 2];
+                    const onLine = r > 50 && r < 130 && Math.abs(r - g) < 20 && b >= r;
+                    if (onLine && !inLine) lines++;
+                    inLine = onLine;
+                }
+
+                // The export has to bow them the same way or they come back
+                // out as one line.
+                let svgText = '';
+                const realBlob = window.Blob;
+                window.Blob = function(bits, opts) {
+                    if (opts && opts.type === 'image/svg+xml') svgText = bits.join('');
+                    return new realBlob(bits, opts);
+                };
+                exportSVG();
+                window.Blob = realBlob;
+
+                edges.remove(['e2', 'e3']);
+                await new Promise(r => setTimeout(r, 1200));
+
+                return {
+                    distinct, lines,
+                    curvesInExport: (svgText.match(/<path d="M /g) || []).length,
+                    survivor: edges.get('e1').smooth
+                };
+            });
+            check('each link is given its own path', parallel.distinct, 3);
+            check('three separate lines are drawn', parallel.lines, 3);
+            check('the export bows them too', parallel.curvesInExport, 3);
+            check('and the last one left is a plain line', parallel.survivor, { type: 'continuous' });
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
         console.log('an image export of a case that fetched favicons');
         {
             const page = await freshPage(browser, null);

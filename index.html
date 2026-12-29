@@ -1315,6 +1315,7 @@
             // === SAVE AND HISTORY TRIGGERS ===
             function handleGraphMutation() {
                 if (isHoverEffect) return;
+                separateParallelEdges();
                 saveSnapshot();
                 autoSaveGraph();
                 scheduleMinimapDraw();
@@ -1541,6 +1542,56 @@
         return document.documentElement.classList.contains('light')
             ? { size: 11, color: '#475569', background: '#F1F5F9', strokeWidth: 0, align: 'horizontal' }
             : { size: 11, color: '#A1A1AA', background: '#18181B', strokeWidth: 0, align: 'horizontal' };
+    }
+
+    // Several links between the same two entities are drawn one on top of
+    // the other and read as a single line. Each is bowed a different way
+    // instead, so every link keeps a path of its own. Links between
+    // different pairs still cross: that cannot be laid out away.
+    function separateParallelEdges() {
+        var byPair = {};
+        edges.get().forEach(function(edge) {
+            if (edge.from === edge.to) return;
+            var key = [String(edge.from), String(edge.to)].sort().join('\u0000');
+            (byPair[key] = byPair[key] || []).push(edge);
+        });
+
+        var updates = [];
+        var wanted = function(edge, shape) {
+            var now = edge.smooth || {};
+            if (now.type === shape.type && now.roundness === shape.roundness) return;
+            updates.push({ id: edge.id, smooth: shape });
+        };
+
+        Object.keys(byPair).forEach(function(key) {
+            var group = byPair[key].sort(function(a, b) {
+                return String(a.id) < String(b.id) ? -1 : 1;
+            });
+
+            if (group.length === 1) {
+                // The only link between the two: back to the ordinary line.
+                var now = group[0].smooth;
+                if (now && now.type !== 'continuous') {
+                    updates.push({ id: group[0].id, smooth: { type: 'continuous' } });
+                }
+                return;
+            }
+
+            group.forEach(function(edge, index) {
+                // Bowed alternately to either side, wider with each pair,
+                // so none of them share a path.
+                var step = Math.ceil((index + 1) / 2);
+                wanted(edge, {
+                    type: index % 2 ? 'curvedCCW' : 'curvedCW',
+                    roundness: Math.min(0.85, 0.2 * step)
+                });
+            });
+        });
+
+        if (!updates.length) return;
+        isHoverEffect = true;
+        edges.update(updates);
+        isHoverEffect = false;
     }
 
     // Purely cosmetic, so it is kept out of undo history and autosave.
@@ -4010,9 +4061,29 @@
             if (!from || !to) return;
             var color = (e.color && e.color.color) || '#52525B';
             var marker = directedMode ? ' marker-end="url(#arrow)"' : '';
-            parts.push(`<line x1="${from.x}" y1="${from.y}" x2="${to.x}" y2="${to.y}" stroke="${escapeHTML(color)}" stroke-width="2"${marker}/>`);
+
+            // Links between the same pair are bowed on screen so they do
+            // not lie on one another; the file has to bow them the same way
+            // or they come back out as a single line.
+            var bow = e.smooth && e.smooth.roundness ? e.smooth : null;
+            var mx = (from.x + to.x) / 2, my = (from.y + to.y) / 2;
+
+            if (bow) {
+                var dx = to.x - from.x, dy = to.y - from.y;
+                var span = Math.sqrt(dx * dx + dy * dy) || 1;
+                var side = bow.type === 'curvedCCW' ? -1 : 1;
+                var reach = bow.roundness * span * side;
+                var cx = mx + (-dy / span) * reach;
+                var cy = my + (dx / span) * reach;
+                parts.push(`<path d="M ${from.x} ${from.y} Q ${cx} ${cy} ${to.x} ${to.y}" fill="none" stroke="${escapeHTML(color)}" stroke-width="2"${marker}/>`);
+                // Halfway along the curve, not along the straight line.
+                mx = (from.x + 2 * cx + to.x) / 4;
+                my = (from.y + 2 * cy + to.y) / 4;
+            } else {
+                parts.push(`<line x1="${from.x}" y1="${from.y}" x2="${to.x}" y2="${to.y}" stroke="${escapeHTML(color)}" stroke-width="2"${marker}/>`);
+            }
+
             if (e.label) {
-                var mx = (from.x + to.x) / 2, my = (from.y + to.y) / 2;
                 var lw = e.label.length * 6 + 10;
                 parts.push(`<rect x="${mx - lw/2}" y="${my - 9}" width="${lw}" height="18" rx="4" fill="${bgColor}"/>`);
                 parts.push(`<text x="${mx}" y="${my + 4}" text-anchor="middle" font-size="10" font-family="monospace" fill="#A1A1AA">${escapeHTML(e.label)}</text>`);
