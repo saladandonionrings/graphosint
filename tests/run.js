@@ -336,6 +336,41 @@ async function main() {
             check('a collapsed handle wears how many accounts', worn.clusterBadge, '3');
             check('and no longer spells the count in its label', worn.clusterLabel, 'kamiberth');
             check('the press icon is on offer', await page.evaluate(() => OTHER_ICONS.some(i => i.key === 'press')), true);
+            check('and the card icon', await page.evaluate(() => OTHER_ICONS.some(i => i.key === 'card')), true);
+
+            // A number signs up for apps the way an address does.
+            const number = await page.evaluate(async () => {
+                openNodeModalAtPos();
+                document.getElementById('nodeType').value = 'phone';
+                syncTypeFields();
+                const offered = document.getElementById('sites-group').style.display;
+                document.getElementById('nodeValue').value = '+33 6 12 34 56 78';
+                document.getElementById('nodeOperator').value = 'Orange';
+                ['whatsapp.com', 'telegram.org', 'signal.org'].forEach(site => {
+                    document.getElementById('nodeSite').value = site;
+                    addSiteFromInputs();
+                });
+                saveNewNode();
+                await new Promise(r => setTimeout(r, 1200));
+                const node = nodes.get().find(n => n.details.TypeKey === 'phone');
+                openSidebarFor(node.id);
+                const badge = decodeURIComponent(node.image).match(/>(\d+\+?)<\/text>/);
+                const panelText = document.getElementById('sidebar-content').textContent;
+                return {
+                    offered: offered,
+                    sites: sitesOf(node.details).length,
+                    badge: badge && badge[1],
+                    operator: node.details.Operator,
+                    panelOperator: /Orange/.test(panelText),
+                    panel: /Registered on \(3\)/.test(panelText)
+                };
+            });
+            check('the phone form offers a site list', number.offered, 'block');
+            check('and keeps its operator', number.operator, 'Orange');
+            check('which the panel shows', number.panelOperator, true);
+            check('its sites are kept', number.sites, 3);
+            check('it wears the count straight away', number.badge, '3');
+            check('and the panel lists them', number.panel, true);
             check('no errors', page.errors, []);
             await page.close();
         }

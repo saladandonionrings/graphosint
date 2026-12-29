@@ -85,8 +85,8 @@ accounts.
 
 Sort by category puts every kind of entity in its own block, each
 labelled with what it holds. Counts are worn on the icon: how many
-accounts a collapsed handle stands for, how many sites an address is
-registered on. Spacing accounts for label width, so text does not run
+accounts a collapsed handle stands for, how many sites an address or a
+number is registered on. Spacing accounts for label width, so text does not run
 into text.
 
 Suppr or Delete removes the selected entities and the links that hung
