@@ -458,6 +458,30 @@ async function main() {
             check('one registered on three sites wears 3', worn.three, '3');
             check('a collapsed handle wears how many accounts', worn.clusterBadge, '3');
             check('and no longer spells the count in its label', worn.clusterLabel, 'kamiberth');
+            // A badge hung over the corner came back clipped by the edge of
+            // the drawing, so it is measured on the rendered icon.
+            const drawn = await page.evaluate(async () => {
+                const url = createIconUrl(ENTITY_CONFIG.email.path, ENTITY_CONFIG.email.color, 2);
+                return await new Promise(resolve => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = canvas.height = img.width;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0);
+                        const data = ctx.getImageData(0, 0, img.width, img.height).data;
+                        const isBadge = i => data[i] > 180 && data[i + 1] < 90 && data[i + 2] < 90;
+                        let painted = 0;
+                        for (let i = 0; i < data.length; i += 4) if (isBadge(i)) painted++;
+                        const corner = (img.width - 1) * 4;
+                        resolve({ painted, cornerIsBadge: isBadge(corner) });
+                    };
+                    img.src = url;
+                });
+            });
+            check('the badge is drawn', drawn.painted > 100, true);
+            check('and is not clipped by the edge of the icon', drawn.cornerIsBadge, false);
+
             check('the press icon is on offer', await page.evaluate(() => OTHER_ICONS.some(i => i.key === 'press')), true);
             check('and the card icon', await page.evaluate(() => OTHER_ICONS.some(i => i.key === 'card')), true);
 
@@ -586,6 +610,50 @@ async function main() {
                 return { shape: nodes.get('a1').shape, isPhoto: nodes.get('a1').image.startsWith('data:image/jpeg'),
                          untouched: nodes.get('a2').shape };
             });
+            // A wide photo must be cropped to the circle, not squashed into
+            // it, and which part shows is the user's to choose.
+            const framed = await page.evaluate(async () => {
+                const wide = (() => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 600; canvas.height = 200;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#FF0000'; ctx.fillRect(0, 0, 200, 200);
+                    ctx.fillStyle = '#00FF00'; ctx.fillRect(200, 0, 200, 200);
+                    ctx.fillStyle = '#0000FF'; ctx.fillRect(400, 0, 200, 200);
+                    return canvas.toDataURL('image/jpeg', 1);
+                })();
+                const read = url => new Promise(resolve => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = img.width; canvas.height = img.height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0);
+                        const middle = ctx.getImageData(img.width / 2, img.height / 2, 1, 1).data;
+                        resolve({ square: img.width === img.height, centre: Array.from(middle).slice(0, 3) });
+                    };
+                    img.src = url;
+                });
+
+                nodes.update({ id: 'a2', photos: [{ id: 'wide', dataUrl: wide }] });
+                const centred = await makeFace(wide, null);
+                nodes.update({ id: 'a2', face: { photoId: 'wide', frame: { zoom: 1, offsetX: 0, offsetY: 0 }, dataUrl: centred } });
+                refreshNodeIcons();
+                const asAdded = await read(centred);
+
+                // Dragged a full width to the left: the far side shows.
+                const moved = await makeFace(wide, { zoom: 1, offsetX: -1, offsetY: 0 });
+                nodes.update({ id: 'a2', face: { photoId: 'wide', frame: { zoom: 1, offsetX: -1, offsetY: 0 }, dataUrl: moved } });
+                refreshNodeIcons();
+                const asFramed = await read(moved);
+
+                return { asAdded, asFramed, used: faceOf(nodes.get('a2')) === moved };
+            });
+            check('a wide photo is cut to a square', framed.asAdded.square, true);
+            check('centred on what was in the middle', framed.asAdded.centre[1] > 200, true);
+            check('reframing changes what the circle shows', framed.asFramed.centre[2] > 200, true);
+            check('and the graph draws the framed cut', framed.used, true);
+
             check('an entity with a photo wears it', worn.shape, 'circularImage');
             check('the photo itself, not the glyph', worn.isPhoto, true);
             check('one without keeps its icon', worn.untouched, 'image');
@@ -687,6 +755,54 @@ async function main() {
             check('and cuts it to a circle as well', round.svgCornerRed, false);
             check('no errors', exported.errors, []);
             await exported.close();
+        }
+
+        console.log('a line never runs through a label');
+        {
+            const page = await freshPage(browser, null);
+            const crossed = await page.evaluate(async () => {
+                const put = (id, label, x, y) => {
+                    const data = buildNodeData('company', label, '', null);
+                    data.id = id; data.tags = []; data.photos = [];
+                    data.x = x; data.y = y; data.physics = false;
+                    nodes.add(data);
+                };
+                // An edge drawn straight through where the middle label sits.
+                put('left', 'Left End', -400, 60);
+                put('right', 'Right End', 400, 60);
+                put('mid', 'White Phosphorus', 0, 20);
+                // A colour no anti-aliased grey letter can be mistaken for.
+                edges.add({ id: 'crossing', from: 'left', to: 'right', color: { color: '#FF0000' }, font: edgeFontTheme() });
+                await new Promise(r => setTimeout(r, 2500));
+                network.moveTo({ position: { x: 0, y: 40 }, scale: 1 });
+                await new Promise(r => setTimeout(r, 600));
+
+                const canvas = document.querySelector('#mynetwork canvas');
+                const ctx = canvas.getContext('2d');
+                const ratio = canvas.width / canvas.clientWidth;
+                const at = network.canvasToDOM(network.getPositions(['mid']).mid);
+                const size = nodes.get('mid').size;
+
+                // Well inside the label's own plate, where the line would run.
+                const width = Math.round(100 * ratio);
+                const data = ctx.getImageData(
+                    Math.round(at.x * ratio - width / 2),
+                    Math.round((at.y + size + 7) * ratio),
+                    width, Math.round(16 * ratio)).data;
+
+                let line = 0, ink = 0;
+                for (let i = 0; i < data.length; i += 4) {
+                    const r = data[i], g = data[i + 1], b = data[i + 2];
+                    if (r > 90 && g < 60 && b < 60) line++;
+                    if (r > 200 && g > 200 && b > 200) ink++;
+                }
+                return { line, ink, plate: nodes.get('mid').font.background };
+            });
+            check('the label sits on a plate', !!crossed.plate, true);
+            check('the label is drawn', crossed.ink > 100, true);
+            check('and no line shows through it', crossed.line, 0);
+            check('no errors', page.errors, []);
+            await page.close();
         }
 
         console.log('an entity of no particular kind');

@@ -85,7 +85,9 @@ accounts.
 
 An entity with a photo wears it as its face, cut to a circle, instead
 of the icon for its kind, in the PNG and SVG exports as well as on
-screen. Removing the photo brings the icon back.
+screen. The crop button on a photo opens a framing view: drag and zoom
+to choose what the circle shows. A wide photo is cropped, never
+squashed. Removing the photo brings the icon back.
 
 The first identity in an empty case is offered as its main focus, and
 is drawn larger with a ring around it. Every identity created after
@@ -137,7 +139,9 @@ types on CSV and case imports.
 
 Once the layout settles it is pinned, and no two entities are left
 sitting on top of each other: anything closer than a node's width is
-pushed apart, including entities created on the same spot.
+pushed apart, including entities created on the same spot. Labels sit
+on a plate of the canvas color, so a link crossing one does not run
+through the text.
 
 Imported cases are laid out as a radial tree around their target, with
 ring spacing derived from how many nodes sit on each ring, so a large
