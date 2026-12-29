@@ -259,6 +259,92 @@ async function main() {
             await page.close();
         }
 
+        console.log('a damaged case');
+        {
+            const page = await freshPage(browser, WITH_GROUP);
+            // Dragging a collapsed group must not write it into the data:
+            // such a row has no details, and vis refuses it on the way back
+            // in, taking the links with it.
+            const before = await page.evaluate(() => nodes.length);
+            const spot = await spotOf(page, 'usernames:kamiberth');
+            await page.mouse.move(spot.x, spot.y);
+            await page.mouse.down();
+            await page.mouse.move(spot.x + 140, spot.y + 90, { steps: 12 });
+            await page.mouse.up();
+            await page.waitForTimeout(3600);
+            check('dragging a group adds nothing to the data', await page.evaluate(() => nodes.length), before);
+            check('and leaves no row without details', await page.evaluate(() => nodes.get().filter(n => !n.details).length), 0);
+
+            // A case already holding such a row, or an entity with no icon,
+            // still loads, links included.
+            const loaded = await page.evaluate(async () => {
+                const said = [];
+                const real = window.showToast;
+                window.showToast = function(m, k) { said.push((k || '') + ': ' + m); return real.apply(this, arguments); };
+                let thrown = null;
+                try {
+                    importNativeGraph({
+                        nodes: [
+                            { id: 'usernames:ghost', shape: 'image', x: 0, y: 0 },
+                            { id: 'x1', label: 'No icon here', details: { TypeKey: 'person', 'Raw Data': 'No icon here', Classification: 'IDENTITY' } },
+                            { id: 'x2', label: 'Also none', details: { TypeKey: 'email', 'Raw Data': 'none@example.com', Classification: 'EMAIL ADDRESS' } }
+                        ],
+                        edges: [{ id: 'x-edge', from: 'x1', to: 'x2', label: 'USES' }]
+                    });
+                } catch (e) { thrown = e.name + ': ' + e.message; }
+                await new Promise(r => setTimeout(r, 1500));
+                return { thrown, said, nodes: nodes.length, edges: edges.length };
+            });
+            check('a case holding a group row still loads', loaded.thrown, null);
+            check('its entities come in', loaded.nodes, before + 2);
+            check('its link comes in', loaded.edges, 1);
+            check('and the unusable row is reported, not hidden', /1 unusable/.test(loaded.said.join(' ')), true);
+
+            await page.reload();
+            await page.waitForTimeout(4000);
+            check('and a refresh keeps the link', await page.evaluate(() => edges.length), 1);
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
+        console.log('an entity of no particular kind');
+        {
+            const page = await freshPage(browser, null);
+            const made = await page.evaluate(async () => {
+                openNodeModalAtPos();
+                document.getElementById('nodeType').value = 'other';
+                syncTypeFields();
+                const offered = document.querySelectorAll('#icon-grid .icon-pick').length;
+                document.querySelector('[data-icon="vehicle"]').click();
+                document.getElementById('nodeValue').value = 'Renault Clio AB-123-CD';
+                saveNewNode();
+                await new Promise(r => setTimeout(r, 1200));
+                const node = nodes.get()[0];
+                openSidebarFor(node.id);
+                return {
+                    offered: offered,
+                    icon: node.details.Icon,
+                    drawnWithIt: node.image.indexOf(encodeURIComponent('M18.92 6.01')) !== -1,
+                    panelMentionsIcon: /Icon/i.test(document.getElementById('sidebar-content').textContent)
+                };
+            });
+            check('several icons are offered', made.offered > 8, true);
+            check('the pick is kept', made.icon, 'vehicle');
+            check('and is what the entity is drawn with', made.drawnWithIt, true);
+            check('the pick is not shown as a fact about the entity', made.panelMentionsIcon, false);
+
+            await page.reload();
+            await page.waitForTimeout(4000);
+            const back = await page.evaluate(() => {
+                const node = nodes.get()[0];
+                return { icon: node.details.Icon, drawnWithIt: node.image.indexOf(encodeURIComponent('M18.92 6.01')) !== -1 };
+            });
+            check('a refresh keeps the pick', back.icon, 'vehicle');
+            check('and keeps drawing it', back.drawnWithIt, true);
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
         console.log('creating never deletes');
         {
             const page = await freshPage(browser, null);

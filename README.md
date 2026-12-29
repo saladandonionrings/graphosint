@@ -83,6 +83,10 @@ its own account, so each keeps its own favicon, profile link and place
 in the graph, and they collapse under a single handle like any other
 accounts.
 
+The Other classification is for anything the list does not name: a
+vehicle, an object, an event. Pick its icon from the selection in the
+entity form.
+
 Linking is two clicks: the entity, then what to link it to. Escape
 leaves the mode. A pair already joined is not given a second link.
 Linking a collapsed handle links every account behind it, one edge
