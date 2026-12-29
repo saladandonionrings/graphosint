@@ -83,6 +83,16 @@ its own account, so each keeps its own favicon, profile link and place
 in the graph, and they collapse under a single handle like any other
 accounts.
 
+Sort by category puts every kind of entity in its own block, each
+labelled with what it holds. Counts are worn on the icon: how many
+accounts a collapsed handle stands for, how many sites an address is
+registered on. Spacing accounts for label width, so text does not run
+into text.
+
+Suppr or Delete removes the selected entities and the links that hung
+off them; Ctrl+Z puts them back. Deleting a collapsed group removes the
+accounts behind it, after a word of warning.
+
 The Other classification is for anything the list does not name: a
 vehicle, an object, an event. Pick its icon from the selection in the
 entity form.

@@ -425,6 +425,9 @@
             <button class="tool-btn" data-tooltip="Arrange graph" onclick="autoArrange()" style="margin-top: 20px;">
                 <i class="ph ph-graph"></i>
             </button>
+            <button class="tool-btn" data-tooltip="Sort by category" onclick="arrangeByType()">
+                <i class="ph ph-squares-four"></i>
+            </button>
             <button class="tool-btn" id="btn-group" data-tooltip="Group usernames by handle" onclick="toggleUsernameGrouping()">
                 <i class="ph ph-at"></i>
             </button>
@@ -648,10 +651,29 @@
     // --- OSINT ICON GENERATOR (SVG) ---
     // The glyph alone, drawn in the entity's own color: no disc behind it,
     // so a node reads as an icon rather than a colored dot.
-        function createIconUrl(pathData, color) {
+        // A count worn on the corner of the icon, the way an app wears
+        // unread mail: how many accounts a handle stands for, how many
+        // sites an address is registered on. Nothing is drawn for none.
+        function badgeMarkup(count, viewSize) {
+            if (!count || count < 1) return '';
+            var text = count > 99 ? '99+' : String(count);
+            var radius = viewSize * 0.25;
+            var cx = viewSize - radius * 0.85;
+            var cy = radius * 0.85;
+            var half = Math.max(radius, radius * 0.45 * text.length + radius * 0.3);
+            return '<rect x="' + (cx - half) + '" y="' + (cy - radius) + '" rx="' + radius + '"' +
+                   ' width="' + (half * 2) + '" height="' + (radius * 2) + '"' +
+                   ' fill="#EF4444" stroke="#09090B" stroke-width="' + (viewSize * 0.055) + '"/>' +
+                   '<text x="' + cx + '" y="' + cy + '" text-anchor="middle" dy=".36em"' +
+                   ' font-family="monospace" font-size="' + (radius * 1.25) + '" font-weight="700"' +
+                   ' fill="#FFFFFF">' + text + '</text>';
+        }
+
+        function createIconUrl(pathData, color, count) {
             const svg = `
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="128" height="128">
                 <path fill="${color}" d="${pathData}"/>
+                ${badgeMarkup(count, 24)}
             </svg>`;
             return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace(/\n/g, '').replace(/\s+/g, ' '));
         }
@@ -660,12 +682,13 @@
         // on a chip tinted with the username color, backed by a second card
         // so it reads as a stack of accounts. The glyph keeps room around it,
         // so it cannot be clipped by whatever monospace font is installed.
-        function createGroupIconUrl(tint, glyphColor) {
+        function createGroupIconUrl(tint, glyphColor, count) {
             const svg = `
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="128" height="128">
                 <rect x="5" y="2" width="24" height="24" rx="7" fill="none" stroke="${tint}" stroke-opacity="0.3" stroke-width="1.2"/>
                 <rect x="3" y="5" width="24" height="24" rx="7" fill="${tint}" fill-opacity="0.14" stroke="${tint}" stroke-opacity="0.5" stroke-width="1.2"/>
                 <text x="15" y="17" text-anchor="middle" dy=".35em" font-family="monospace" font-size="15" font-weight="600" fill="${glyphColor}">@</text>
+                ${badgeMarkup(count, 32)}
             </svg>`;
             return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg.replace(/\n/g, '').replace(/\s+/g, ' '));
         }
@@ -1179,6 +1202,8 @@
             // Dragging an entity should feel alive: its neighbours follow,
             // the way they did before the graph was pinned to stop it
             // drifting on its own. Hovering still moves nothing.
+            network.on("afterDrawing", drawTypeBands);
+
             network.on("dragStart", function(params) {
                 if (!params.nodes || params.nodes.length === 0) return;
                 isHoverEffect = true;
@@ -1194,6 +1219,11 @@
                 var dragged = (params.nodes || []).filter(function(id) { return !network.isCluster(id); });
 
                 if (dragged.length > 0) {
+                    // Once an entity has been moved out of its block, the
+                    // kind written above that block no longer tells the
+                    // truth, so it goes.
+                    if (typeBands) { typeBands = null; network.redraw(); }
+
                     // Where it was dropped is where it stays, and the rest
                     // of the graph settles and is pinned again.
                     var positions = network.getPositions(dragged);
@@ -1316,7 +1346,8 @@
         { key: 'cloud',    label: 'Cloud',    path: 'M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96z' },
         { key: 'alert',    label: 'Alert',    path: 'M12 22c1.1 0 2-.9 2-2h-4c0 1.1.9 2 2 2zm6-6v-5c0-3.07-1.64-5.64-4.5-6.32V4c0-.83-.67-1.5-1.5-1.5s-1.5.67-1.5 1.5v.68C7.63 5.36 6 7.92 6 11v5l-2 2v1h16v-1l-2-2z' },
         { key: 'idea',     label: 'Lead',     path: 'M9 21c0 .55.45 1 1 1h4c.55 0 1-.45 1-1v-1H9v1zm3-19C8.14 2 5 5.14 5 9c0 2.38 1.19 4.47 3 5.74V17c0 .55.45 1 1 1h6c.55 0 1-.45 1-1v-2.26c1.81-1.27 3-3.36 3-5.74 0-3.86-3.14-7-7-7z' },
-        { key: 'document', label: 'Document', path: ENTITY_CONFIG.note.path }
+        { key: 'document', label: 'Document', path: ENTITY_CONFIG.note.path },
+        { key: 'press',    label: 'Press',    path: 'M3 4h18v3H3zM3 9h9v10H3zM14 9h7v2h-7zM14 13h7v2h-7zM14 17h7v2h-7z' }
     ];
 
     var modalIcon = OTHER_ICONS[0].key;
@@ -1342,6 +1373,14 @@
             if (OTHER_ICONS[i].key === key) return OTHER_ICONS[i];
         }
         return OTHER_ICONS[0];
+    }
+
+    // What an entity wears on its corner. An address registered somewhere
+    // says how many places; everything else says nothing, a lone count of
+    // one being noise rather than news.
+    function badgeCountFor(details) {
+        if (!details || details.TypeKey !== 'email') return 0;
+        return sitesOf(details).length;
     }
 
     // What an entity is drawn with: its own pick when it has one.
@@ -1396,7 +1435,10 @@
             // The image shape without an image is what vis refuses, so one is
             // always drawn here unless the entity carries a fetched favicon.
             var fetched = typeof n.image === 'string' && /^https?:/.test(n.image);
-            if (!fetched) update.image = createIconUrl(iconPathFor(n.details.TypeKey, n.details, config), color);
+            if (!fetched) {
+                update.image = createIconUrl(iconPathFor(n.details.TypeKey, n.details, config), color,
+                                             badgeCountFor(n.details));
+            }
             return update;
         }));
     }
@@ -1547,6 +1589,108 @@
         freezeAt(all, positions);
     }
 
+    // Side by side by kind: every email together, every handle together,
+    // every address together. Each kind gets a square-ish block, and the
+    // blocks are shelved left to right.
+    function arrangeByType() {
+        if (nodes.length === 0) { showToast("Nothing to sort.", "error"); return; }
+
+        expandUsernameGroups();
+
+        var all = nodes.get().filter(isRealEntity);
+        var buckets = {};
+        all.forEach(function(n) {
+            var key = (n.details && n.details.TypeKey) || 'note';
+            (buckets[key] = buckets[key] || []).push(n);
+        });
+
+        // The entity list's own order, so the blocks always land the same
+        // way round and a case stays recognisable between sorts.
+        var order = Object.keys(ENTITY_CONFIG).filter(function(key) { return buckets[key]; });
+        Object.keys(buckets).forEach(function(key) {
+            if (order.indexOf(key) === -1) order.push(key);
+        });
+
+        // One block per kind, each a tight square of its own entities, and
+        // the blocks shelved left to right into a wide rectangle that fits
+        // a screen. The gap between two kinds is twice the gap inside one,
+        // so where a kind ends is plain at a glance.
+        var spacing = LAYOUT_NODE_SPACING;
+        var gutter = spacing * 2;
+
+        var blocks = order.map(function(key) {
+            var list = buckets[key].slice().sort(function(a, b) {
+                return String(a.label).localeCompare(String(b.label));
+            });
+            var columns = Math.ceil(Math.sqrt(list.length));
+            // Wide enough for the longest label in this kind, so an
+            // address block breathes where a phone block need not.
+            var column = Math.max(spacing, list.reduce(function(widest, n) {
+                return Math.max(widest, labelHalfWidth(n) * 2 + 20);
+            }, 0));
+            return {
+                list: list,
+                columns: columns,
+                column: column,
+                width: (columns - 1) * column,
+                height: (Math.ceil(list.length / columns) - 1) * spacing
+            };
+        });
+
+        var area = blocks.reduce(function(sum, b) {
+            return sum + (b.width + gutter) * (b.height + gutter);
+        }, 0);
+        var target = Math.max(Math.sqrt(area * 16 / 9), blocks[0].width);
+
+        var positions = {};
+        var x = 0, y = 0, shelfHeight = 0;
+        blocks.forEach(function(block) {
+            if (x > 0 && x + block.width > target) {
+                x = 0;
+                y += shelfHeight + gutter;
+                shelfHeight = 0;
+            }
+            block.list.forEach(function(n, index) {
+                positions[n.id] = {
+                    x: x + (index % block.columns) * block.column,
+                    y: y + Math.floor(index / block.columns) * spacing
+                };
+            });
+            block.at = { x: x, y: y };
+            x += block.width + gutter;
+            shelfHeight = Math.max(shelfHeight, block.height);
+        });
+
+        // Centred on the origin, so the case does not drift off with
+        // every sort.
+        var xs = all.map(function(n) { return positions[n.id].x; });
+        var ys = all.map(function(n) { return positions[n.id].y; });
+        var midX = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2;
+        var midY = (Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2;
+        all.forEach(function(n) {
+            positions[n.id].x -= midX;
+            positions[n.id].y -= midY;
+        });
+
+        freezeAt(all, positions);
+
+        // freezeAt drops the previous bands, so the new ones are set after
+        // it, in the same coordinates the entities ended up in.
+        typeBands = blocks.map(function(block, index) {
+            var config = ENTITY_CONFIG[order[index]] || ENTITY_CONFIG.note;
+            return {
+                title: config.title,
+                color: config.color,
+                x: block.at.x - midX - 26,
+                y: block.at.y - midY - 46
+            };
+        });
+        network.redraw();
+
+        applyUsernameGrouping();
+        showToast(order.length + " kinds sorted side by side.", "success");
+    }
+
     function arrangeAsGrid(all) {
         var columns = Math.ceil(Math.sqrt(all.length));
         var positions = {};
@@ -1561,7 +1705,26 @@
 
     // Positions are pinned rather than handed to the simulation, so the
     // arrangement stays exactly as computed. Dragging still works.
+    // Set by the sort, drawn over the canvas, and dropped as soon as any
+    // other layout runs: a block of entities says more with its kind
+    // written above it.
+    var typeBands = null;
+
+    function drawTypeBands(ctx) {
+        if (!typeBands) return;
+        ctx.save();
+        ctx.font = '600 15px "JetBrains Mono", monospace';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'alphabetic';
+        typeBands.forEach(function(band) {
+            ctx.fillStyle = band.color;
+            ctx.fillText(band.title, band.x, band.y);
+        });
+        ctx.restore();
+    }
+
     function freezeAt(all, positions) {
+        typeBands = null;
         nodes.update(all.map(function(n) {
             var pos = positions[n.id] || { x: 0, y: 0 };
             return { id: n.id, x: Math.round(pos.x), y: Math.round(pos.y), physics: false };
@@ -1597,6 +1760,18 @@
     // each pass only has to undo what the one before could not.
     var MIN_NODE_DISTANCE = 170;
 
+    // What an entity takes up on screen is its label, not its icon: two
+    // addresses 170 apart have their text running into each other. The
+    // label is monospace at 13, so its width is close enough to count.
+    var LABEL_CHAR_WIDTH = 8;
+    var LABEL_PADDING = 26;
+    var LABEL_BAND = 54;
+
+    function labelHalfWidth(node) {
+        var text = node && node.label ? String(node.label) : '';
+        return Math.max(MIN_NODE_DISTANCE / 2, (text.length * LABEL_CHAR_WIDTH + LABEL_PADDING) / 2);
+    }
+
     function separateOverlaps(placed) {
         // Entities on the exact same point have no direction to be pushed
         // apart in, so they are seeded on a small spiral first.
@@ -1618,10 +1793,17 @@
                     var a = placed[i], b = placed[j];
                     var dx = b.x - a.x, dy = b.y - a.y;
                     var distance = Math.hypot(dx, dy);
-                    if (distance >= MIN_NODE_DISTANCE) continue;
+
+                    // Side by side, they need room for both labels; one
+                    // above the other, the icon spacing is enough.
+                    var needed = MIN_NODE_DISTANCE;
+                    if (Math.abs(dy) < LABEL_BAND) {
+                        needed = Math.max(needed, (a.half || MIN_NODE_DISTANCE / 2) + (b.half || MIN_NODE_DISTANCE / 2));
+                    }
+                    if (distance >= needed) continue;
 
                     if (distance < 0.01) { dx = Math.cos(i + j); dy = Math.sin(i + j); distance = 1; }
-                    var push = (MIN_NODE_DISTANCE - distance) / 2;
+                    var push = (needed - distance) / 2;
                     var ux = dx / distance, uy = dy / distance;
                     a.x -= ux * push; a.y -= uy * push;
                     b.x += ux * push; b.y += uy * push;
@@ -1638,7 +1820,7 @@
         var positions = network.getPositions();
         var placed = separateOverlaps(nodes.get()
             .filter(n => positions[n.id])
-            .map(n => ({ id: n.id, x: positions[n.id].x, y: positions[n.id].y })));
+            .map(n => ({ id: n.id, x: positions[n.id].x, y: positions[n.id].y, half: labelHalfWidth(n) })));
 
         // Pinning is not a content change: keep it out of undo and autosave,
         // and out of the mutation handler that would schedule another pass.
@@ -1737,9 +1919,9 @@
                 },
                 clusterNodeProperties: {
                     id: clusterId,
-                    label: group.label + ' (' + group.members.length + ')',
+                    label: group.label,
                     shape: 'image',
-                    image: createGroupIconUrl(ENTITY_CONFIG.id.color, nodeFontTheme().color),
+                    image: createGroupIconUrl(ENTITY_CONFIG.id.color, nodeFontTheme().color, group.members.length),
                     size: 28,
                     physics: false,
                     // Takes one member's slot rather than the middle of them
@@ -2419,13 +2601,35 @@
 
     function deleteSelected() {
         var selection = network.getSelection();
-        if(selection.nodes.length > 0 || selection.edges.length > 0) {
-            network.deleteSelected();
-            showToast("Selection deleted.", "success");
-            closeSidebar();
-        } else {
+        if (selection.nodes.length === 0 && selection.edges.length === 0) {
             showToast("Select an item to delete first.", "error");
+            return;
         }
+
+        // A selected group stands for the accounts behind it, and vis would
+        // delete the view node instead, leaving the accounts stranded.
+        var doomed = {};
+        selection.nodes.forEach(function(id) {
+            accountsBehind(id).forEach(function(real) { doomed[String(real)] = true; });
+        });
+        var entities = Object.keys(doomed);
+
+        // Deleting several at once is worth a word first: one keystroke
+        // should not quietly take a whole group out of the case.
+        if (entities.length > 1 && !confirm("Delete " + entities.length + " entities and their links?")) return;
+
+        // Their links go with them: a link to an entity that is gone is the
+        // kind of leftover that breaks a case on the way back in.
+        var orphaned = edges.get()
+            .filter(function(edge) { return doomed[String(edge.from)] || doomed[String(edge.to)]; })
+            .map(function(edge) { return edge.id; });
+
+        edges.remove(orphaned.concat(selection.edges));
+        nodes.remove(entities);
+        closeSidebar();
+
+        var what = entities.length ? entities.length + " entities" : selection.edges.length + " links";
+        showToast(what + " deleted. Ctrl+Z puts them back.", "success");
     }
 
     function closeNodeModal() { 
@@ -2462,7 +2666,8 @@
         if (type === 'id' && platform) {
             imgUrl = `https://icon.horse/icon/${platform}`;
         } else {
-            imgUrl = createIconUrl(iconPathFor(type, extraDetails, config), config.color);
+            imgUrl = createIconUrl(iconPathFor(type, extraDetails, config), config.color,
+                                   badgeCountFor(Object.assign({ TypeKey: type }, extraDetails)));
         }
 
         var nodeData = {
@@ -2801,7 +3006,9 @@
                 ? tags[tags.length - 1].color
                 : (config ? config.color : (node.color && node.color.border));
             var update = { id: nodeId, tags: tags, color: Object.assign({}, node.color, { border: color }) };
-            if (config && String(node.image).startsWith('data:')) update.image = createIconUrl(config.path, color);
+            if (config && String(node.image).startsWith('data:')) {
+                update.image = createIconUrl(iconPathFor(node.details && node.details.TypeKey, node.details, config), color);
+            }
             nodes.update(update);
             openSidebar(nodes.get(nodeId));
         }
@@ -3138,6 +3345,14 @@
 
             if (e.key === 'Escape' && linkMode) { stopLinkMode("Link mode off."); return; }
             if (viewerMode) return;
+
+            // Suppr on a French keyboard, Delete elsewhere. Backspace is
+            // the Mac laptop equivalent, where there is no Delete key.
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+                e.preventDefault();
+                deleteSelected();
+                return;
+            }
 
             if (e.ctrlKey || e.metaKey) { // Supports Mac (Cmd) and Windows/Linux (Ctrl)
                 if (e.key === 'z') { e.preventDefault(); undo(); }

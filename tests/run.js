@@ -307,6 +307,110 @@ async function main() {
             await page.close();
         }
 
+        console.log('counts worn on the icon');
+        {
+            // Grouping only kicks in past a graph size, so this starts from
+            // the fixture that has one.
+            const page = await freshPage(browser, WITH_GROUP);
+            const worn = await page.evaluate(async () => {
+                const mk = (id, t, v, extra) => { const d = buildNodeData(t, v, '', extra); d.id = id; d.tags = []; d.photos = []; nodes.add(d); };
+                mk('m1', 'email', 'one@example.com', null);
+                mk('m3', 'email', 'three@example.com', { "Registered On": [
+                    { site: 'x.com', link: '' }, { site: 'github.com', link: '' }, { site: 'spotify.com', link: '' }] });
+                await new Promise(r => setTimeout(r, 4000));
+                const countOn = id => {
+                    const found = decodeURIComponent(nodes.get(id) ? nodes.get(id).image : '').match(/>(\d+\+?)<\/text>/);
+                    return found ? found[1] : null;
+                };
+                const cluster = network.body.nodes['usernames:kamiberth'];
+                const clusterBadge = cluster ? decodeURIComponent(cluster.options.image).match(/>(\d+\+?)<\/text>/) : null;
+                return {
+                    none: countOn('m1'),
+                    three: countOn('m3'),
+                    clusterBadge: clusterBadge && clusterBadge[1],
+                    clusterLabel: cluster && cluster.options.label
+                };
+            });
+            check('an address registered nowhere wears nothing', worn.none, null);
+            check('one registered on three sites wears 3', worn.three, '3');
+            check('a collapsed handle wears how many accounts', worn.clusterBadge, '3');
+            check('and no longer spells the count in its label', worn.clusterLabel, 'kamiberth');
+            check('the press icon is on offer', await page.evaluate(() => OTHER_ICONS.some(i => i.key === 'press')), true);
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
+        console.log('sorting by category');
+        {
+            const page = await freshPage(browser, `
+                make('p1', 'person', 'Camille Berthier');
+                ['a@example.com','b@example.com','c@example.com','d@example.com'].forEach((v, i) => make('m' + i, 'email', v));
+                ['12 rue des Lilas','4 avenue Carnot'].forEach((v, i) => make('ad' + i, 'address', v));
+                ['srv1.example.com','srv2.example.com','srv3.example.com'].forEach((v, i) => make('s' + i, 'server', v));
+                ['Seen at the market','Car seen twice'].forEach((v, i) => make('n' + i, 'note', v));
+            `);
+            const sorted = await page.evaluate(async () => {
+                arrangeByType();
+                await new Promise(r => setTimeout(r, 2500));
+                const at = network.getPositions();
+                const boxes = {};
+                nodes.get().forEach(n => {
+                    const key = n.details.TypeKey;
+                    const p = at[n.id];
+                    if (!p) return;
+                    const box = boxes[key] = boxes[key] || { x1: p.x, x2: p.x, y1: p.y, y2: p.y };
+                    box.x1 = Math.min(box.x1, p.x); box.x2 = Math.max(box.x2, p.x);
+                    box.y1 = Math.min(box.y1, p.y); box.y2 = Math.max(box.y2, p.y);
+                });
+                // No kind's block may reach into another's.
+                const keys = Object.keys(boxes);
+                let overlaps = 0;
+                for (let i = 0; i < keys.length; i++) for (let j = i + 1; j < keys.length; j++) {
+                    const a = boxes[keys[i]], b = boxes[keys[j]];
+                    if (a.x1 <= b.x2 && b.x1 <= a.x2 && a.y1 <= b.y2 && b.y1 <= a.y2) overlaps++;
+                }
+                const ids = Object.keys(at);
+                let nearest = Infinity;
+                for (let i = 0; i < ids.length; i++) for (let j = i + 1; j < ids.length; j++)
+                    nearest = Math.min(nearest, Math.hypot(at[ids[i]].x - at[ids[j]].x, at[ids[i]].y - at[ids[j]].y));
+                return { kinds: keys.length, overlaps, nearest: Math.round(nearest), labelled: (typeBands || []).length };
+            });
+            check('every kind is there', sorted.kinds, 5);
+            check('no kind reaches into another', sorted.overlaps, 0);
+            check('and nothing is on top of anything', sorted.nearest >= 150, true);
+            check('each block says what it holds', sorted.labelled, 5);
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
+        console.log('the delete key');
+        {
+            const page = await freshPage(browser, SUBJECT);
+            await page.evaluate(() => edges.add({ id: 'e1', from: 'a1', to: 'a2', label: 'USES' }));
+            await page.waitForTimeout(3600);
+
+            await page.evaluate(() => { window.confirm = () => true; });
+            await clickEntity(page, 'a2');
+            await page.keyboard.press('Delete');
+            await page.waitForTimeout(400);
+            check('Delete removes the selected entity', await page.evaluate(() => nodes.length), 1);
+            check('and the link that hung off it', await page.evaluate(() => edges.length), 0);
+            check('undo puts it back', await page.evaluate(async () => { undo(); await new Promise(r => setTimeout(r, 600)); return nodes.length; }), 2);
+
+            // A group stands for the accounts behind it.
+            const grouped = await freshPage(browser, WITH_GROUP);
+            await grouped.evaluate(() => { window.confirm = () => true; });
+            const before = await grouped.evaluate(() => nodes.length);
+            await clickEntity(grouped, 'usernames:kamiberth');
+            await grouped.keyboard.press('Delete');
+            await grouped.waitForTimeout(600);
+            check('Delete on a group removes the accounts behind it', await grouped.evaluate(() => nodes.length), before - 3);
+            check('and leaves no row without details', await grouped.evaluate(() => nodes.get().filter(n => !n.details).length), 0);
+            check('no errors', page.errors.concat(grouped.errors), []);
+            await page.close();
+            await grouped.close();
+        }
+
         console.log('an entity of no particular kind');
         {
             const page = await freshPage(browser, null);
