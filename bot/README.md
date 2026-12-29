@@ -21,17 +21,46 @@ reads what the app exported.
 
 `load` and `forget` are restricted to members who can manage the server.
 
-## Running it
+## Setting it up
 
-1. Create an application at https://discord.com/developers/applications,
-   add a bot, and copy its token.
-2. Invite it with the `bot` and `applications.commands` scopes. It needs
-   no privileged intent and no message content access.
-3. Install and run:
+**1. Create the application.** At
+https://discord.com/developers/applications, New Application, name it,
+Create. Copy the Application ID from the General Information page: the
+invite link below needs it.
 
-       pip install -r requirements.txt
-       export DISCORD_TOKEN=...
-       python bot.py
+**2. Get the token.** Bot page, Reset Token, confirm, copy it. Discord
+shows it once. It is a password, not an ID: anyone holding it controls
+the bot. It is not the Client Secret on the OAuth2 page.
+
+No privileged intent is needed. Message Content, Server Members and
+Presence all stay off: the bot only answers its own commands.
+
+**3. Invite it.** Put your Application ID in this link and open it:
+
+    https://discord.com/oauth2/authorize?client_id=YOUR_APP_ID&scope=bot%20applications.commands&permissions=52224
+
+Those permissions are View Channel, Send Messages, Embed Links and
+Attach Files, which is what posting an entity and its photos takes.
+The same link can be built by hand under OAuth2, URL Generator, with
+the `bot` and `applications.commands` scopes.
+
+**4. Run it.**
+
+    pip install -r requirements.txt
+    export DISCORD_TOKEN=...
+    python bot.py
+
+It prints `commands registered` once the slash commands are live. A
+refused token and an unreachable discord.com each say so in one line.
+New commands can take a few minutes to appear the first time.
+
+Then, in a channel the bot can see: `/case load` with a JSON export
+from Save JSON, and `/case show`.
+
+**Putting it on a server.** `DEPLOY.md` covers that: a locked down
+machine with no incoming port, a user that owns nothing else, the
+cases encrypted at rest, and a systemd unit stripped of everything the
+bot does not need. It also says plainly what hosting does not protect.
 
 Cases are written to `bot/cases/<channel id>.json`, mode 600. Set
 `GRAPHOSINT_DATA` to put them elsewhere. `/case forget` deletes one.
@@ -39,8 +68,10 @@ Cases are written to `bot/cases/<channel id>.json`, mode 600. Set
 ## What this protects, and what it does not
 
 The data never becomes a public URL: it goes to the channel, and only
-members of that channel see it. The bot logs no case content.
+members of that channel see it. Stored cases are encrypted when
+`GRAPHOSINT_KEY` is set, and the bot logs no case content.
 
 It is not end-to-end encrypted. Discord sees what the bot posts, the
-host running the bot holds the case files, and anyone who can read the
-channel can copy what they read. Treat the channel as the audience.
+host running the bot holds the key while it runs, and anyone who can
+read the channel can copy what they read. Treat the channel as the
+audience. `DEPLOY.md` goes through this in full.

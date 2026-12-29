@@ -239,20 +239,71 @@ def case_path(directory, channel_id):
     return os.path.join(directory, "{0}.json".format(int(channel_id)))
 
 
+def cipher():
+    """The key the cases are stored under, when there is one.
+
+    It is read from the environment on every call so it stays out of the
+    data directory: a stolen disk, a snapshot or a backup is useless
+    without the key, which lives wherever the service reads its secrets
+    from.
+    """
+    key = os.environ.get("GRAPHOSINT_KEY", "").strip()
+    if not key:
+        return None
+    try:
+        from cryptography.fernet import Fernet
+    except ImportError as err:
+        raise CaseError("GRAPHOSINT_KEY is set but the cryptography package is missing") from err
+    try:
+        return Fernet(key.encode())
+    except (ValueError, TypeError) as err:
+        raise CaseError("GRAPHOSINT_KEY is not a valid key") from err
+
+
+def read_case(blob):
+    """A stored case, whether it was written encrypted or not."""
+    text = blob.decode("utf-8", "replace")
+    if text.lstrip().startswith("{"):
+        return parse_case(text)
+
+    box = cipher()
+    if box is None:
+        raise CaseError("that case is encrypted and GRAPHOSINT_KEY is not set")
+    from cryptography.fernet import InvalidToken
+
+    try:
+        return parse_case(box.decrypt(blob).decode("utf-8"))
+    except InvalidToken as err:
+        raise CaseError("GRAPHOSINT_KEY does not open that case") from err
+
+
 def load_case(directory, channel_id):
     path = case_path(directory, channel_id)
     if not os.path.exists(path):
         return None
-    with open(path, "r", encoding="utf-8") as handle:
-        return parse_case(handle.read())
+    with open(path, "rb") as handle:
+        return read_case(handle.read())
 
 
 def save_case(directory, channel_id, case):
     os.makedirs(directory, exist_ok=True)
+    os.chmod(directory, 0o700)
     path = case_path(directory, channel_id)
-    with open(path, "w", encoding="utf-8") as handle:
-        json.dump(case, handle, ensure_ascii=False)
-    os.chmod(path, 0o600)
+
+    blob = json.dumps(case, ensure_ascii=False).encode("utf-8")
+    box = cipher()
+    if box is not None:
+        blob = box.encrypt(blob)
+
+    # Written through a temporary file so a case is never half replaced,
+    # and never readable by anyone but the service while it is written.
+    temporary = path + ".new"
+    handle = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(handle, blob)
+    finally:
+        os.close(handle)
+    os.replace(temporary, path)
     return path
 
 

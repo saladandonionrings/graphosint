@@ -10,6 +10,7 @@ import logging
 import os
 import sys
 
+import aiohttp
 import discord
 from discord import app_commands
 
@@ -367,7 +368,27 @@ def main():
     token = os.environ.get("DISCORD_TOKEN")
     if not token:
         sys.exit("Set DISCORD_TOKEN. See bot/README.md.")
-    GraphOSINTBot().run(token, log_handler=None)
+
+    try:
+        encrypted = casefile.cipher() is not None
+    except casefile.CaseError as err:
+        sys.exit(str(err))
+    if encrypted:
+        LOG.info("cases are stored encrypted")
+    else:
+        LOG.warning("cases are stored in clear text: set GRAPHOSINT_KEY to encrypt them")
+
+    # The two ways a first launch goes wrong, said plainly instead of as a
+    # traceback from inside the HTTP stack.
+    try:
+        GraphOSINTBot().run(token, log_handler=None)
+    except discord.LoginFailure:
+        sys.exit(
+            "Discord refused that token. Reset it on the Bot page of the developer portal "
+            "and set DISCORD_TOKEN to the new one."
+        )
+    except (aiohttp.ClientConnectorError, OSError) as err:
+        sys.exit("Could not reach discord.com: {0}".format(err))
 
 
 if __name__ == "__main__":
