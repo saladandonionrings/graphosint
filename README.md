@@ -157,6 +157,15 @@ for an established one. Right-clicking an entity switches it either
 way without reopening the form. A case export that calls a node
 `candidate`, `suspected` or `unverified` is read as a lead.
 
+## Image exports
+
+`Export PNG` and `Export SVG` are both drawn from the entity positions
+rather than copied off the screen, and both carry their images inside
+the file: an entity whose favicon was fetched from a site is drawn with
+the icon for its kind instead. A case that fetched favicons can
+therefore still be exported, where copying the screen was refused
+outright by the browser.
+
 ## Importing a case
 
 `Import JSON` takes a GraphOSINT export, or a foreign case export whose

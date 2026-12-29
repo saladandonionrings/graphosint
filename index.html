@@ -3903,67 +3903,39 @@
             }
         }
 
-    // The network canvas itself has a transparent background (the dark
-    // page background is plain CSS behind it), so a raw export shows the
-    // light node/edge text with nothing behind it. This paints the canvas
-    // onto an opaque copy filled with the app's background color first.
-    function flattenCanvasBackground(canvas) {
-        var out = document.createElement('canvas');
-        out.width = canvas.width;
-        out.height = canvas.height;
-        var ctx = out.getContext('2d');
-        ctx.fillStyle = '#09090B';
-        ctx.fillRect(0, 0, out.width, out.height);
-        ctx.drawImage(canvas, 0, 0);
-        return out;
-    }
-
-    // Favicon images (icon.horse) are loaded cross-origin without CORS
-    // headers, which taints the canvas and blocks toDataURL(). To export
-    // anyway, node images that aren't already a same-origin data: URI are
-    // temporarily swapped for the generated OSINT icon, captured, then
-    // restored once the capture is done.
-    function withExportableCanvas(callback) {
-        var canvas = document.querySelector('#mynetwork canvas');
-        try {
-            callback(flattenCanvasBackground(canvas));
-            return;
-        } catch (err) {
-            // Tainted canvas: fall through to the swap-and-retry path below.
-        }
-
-        var externalNodes = nodes.get().filter(n => n.image && !n.image.startsWith('data:'));
-        if (externalNodes.length === 0) {
-            showToast("Export blocked by a browser security restriction.", "error");
-            return;
-        }
-
-        var backups = externalNodes.map(n => ({ id: n.id, image: n.image }));
-        var swapped = externalNodes.map(n => {
-            var config = ENTITY_CONFIG[n.details && n.details.TypeKey];
-            return { id: n.id, image: config ? createIconUrl(config.path, config.color) : n.image };
-        });
-
-        nodes.update(swapped);
-        network.once("afterDrawing", function() {
-            var cleanCanvas = document.querySelector('#mynetwork canvas');
-            try {
-                callback(flattenCanvasBackground(cleanCanvas));
-            } catch (err2) {
-                showToast("Export blocked by a browser security restriction.", "error");
-            }
-            nodes.update(backups);
-        });
-    }
-
+    // Both image exports are drawn from the entity positions rather than
+    // copied off the live canvas. A favicon fetched from another origin
+    // taints that canvas for good, and no redraw clears it, so reading it
+    // back was refused outright; built here, nothing cross-origin is ever
+    // drawn and the export cannot be blocked.
     function exportPNG() {
-        withExportableCanvas(function(canvas) {
+        var markup = graphSVGMarkup();
+        if (!markup) return;
+
+        var image = new Image();
+        image.onload = function() {
+            var scale = 2;
+            var canvas = document.createElement('canvas');
+            canvas.width = Math.round(markup.width * scale);
+            canvas.height = Math.round(markup.height * scale);
+            var ctx = canvas.getContext('2d');
+            ctx.fillStyle = markup.background;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+
             var link = document.createElement('a');
             link.download = 'GraphOSINT-export.png';
-            link.href = canvas.toDataURL('image/png', 1.0);
+            try {
+                link.href = canvas.toDataURL('image/png', 1.0);
+            } catch (err) {
+                showToast("Could not build the image.", "error");
+                return;
+            }
             link.click();
             showToast("PNG export complete.", "success");
-        });
+        };
+        image.onerror = function() { showToast("Could not build the image.", "error"); };
+        image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(markup.svg);
     }
 
     // A hand-built vector export: since it never touches the canvas, it
@@ -3971,8 +3943,35 @@
     // at any zoom level. Layout mirrors the current node positions but
     // edges are drawn as straight lines rather than the live curved ones.
     function exportSVG() {
+        var markup = graphSVGMarkup();
+        if (!markup) return;
+
+        var blob = new Blob([markup.svg], { type: 'image/svg+xml' });
+        var url = URL.createObjectURL(blob);
+        var link = document.createElement('a');
+        link.download = 'GraphOSINT-export.svg';
+        link.href = url;
+        link.click();
+        URL.revokeObjectURL(url);
+        showToast("SVG export complete.", "success");
+    }
+
+    // What an entity can be drawn with in a file that has to stand alone:
+    // its own photo or glyph, both data URIs, and never a favicon address
+    // that only resolves while online.
+    function exportableImage(node) {
+        if (typeof node.image === 'string' && node.image.indexOf('data:') === 0) return node.image;
+        var config = ENTITY_CONFIG[node.details && node.details.TypeKey];
+        if (!config) return null;
+        var tags = node.tags || [];
+        var color = tags.length > 0 ? tags[tags.length - 1].color : config.color;
+        return createIconUrl(iconPathFor(node.details.TypeKey, node.details, config), color,
+                             badgeCountFor(node.details));
+    }
+
+    function graphSVGMarkup() {
         var nodeList = nodes.get();
-        if (nodeList.length === 0) { showToast("Nothing to export.", "error"); return; }
+        if (nodeList.length === 0) { showToast("Nothing to export.", "error"); return null; }
 
         // A node collapsed into a grouped handle has no live position: fall
         // back to the one stored on it, so the export holds the whole case.
@@ -3986,10 +3985,13 @@
         nodeList.forEach(function(n) {
             var p = positions[n.id];
             if (!p) return;
-            minX = Math.min(minX, p.x); maxX = Math.max(maxX, p.x);
-            minY = Math.min(minY, p.y); maxY = Math.max(maxY, p.y);
+            // The label is part of the entity: measured out from the centre,
+            // a long one at the edge of the case was cut off by the frame.
+            var reach = Math.max(labelHalfWidth(n), (n.size || 24) + 8);
+            minX = Math.min(minX, p.x - reach); maxX = Math.max(maxX, p.x + reach);
+            minY = Math.min(minY, p.y - reach); maxY = Math.max(maxY, p.y + reach + 24);
         });
-        var pad = 80;
+        var pad = 40;
         minX -= pad; maxX += pad; minY -= pad; maxY += pad;
         var width = Math.max(maxX - minX, 1);
         var height = Math.max(maxY - minY, 1);
@@ -4033,17 +4035,19 @@
                 parts.push(`<circle cx="${p.x}" cy="${p.y}" r="${r + 7}" fill="rgba(59,130,246,0.10)" stroke="${escapeHTML(ENTITY_CONFIG.person.color)}" stroke-width="3"/>`);
             }
 
-            if (n.image && n.shape === 'circularImage') {
+            var drawn = exportableImage(n);
+
+            if (drawn && n.shape === 'circularImage') {
                 // A face is cut to a circle on screen and must be cut to one
                 // here: a square photo in the export is the giveaway that it
                 // was pasted in rather than drawn. The image is cropped to
                 // fill rather than squashed into the box.
                 var clipId = 'face' + index;
                 parts.push(`<clipPath id="${clipId}"><circle cx="${p.x}" cy="${p.y}" r="${r}"/></clipPath>`);
-                parts.push(`<image href="${escapeHTML(n.image)}" x="${p.x - r}" y="${p.y - r}" width="${r * 2}" height="${r * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clipId})"/>`);
+                parts.push(`<image href="${escapeHTML(drawn)}" x="${p.x - r}" y="${p.y - r}" width="${r * 2}" height="${r * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clipId})"/>`);
                 parts.push(`<circle cx="${p.x}" cy="${p.y}" r="${r}" fill="none" stroke="${escapeHTML(border)}" stroke-width="3"/>`);
-            } else if (n.image) {
-                parts.push(`<image href="${escapeHTML(n.image)}" x="${p.x - r}" y="${p.y - r}" width="${r * 2}" height="${r * 2}"/>`);
+            } else if (drawn) {
+                parts.push(`<image href="${escapeHTML(drawn)}" x="${p.x - r}" y="${p.y - r}" width="${r * 2}" height="${r * 2}"/>`);
             }
 
             var label = n.label || '';
@@ -4055,15 +4059,7 @@
         });
 
         parts.push('</svg>');
-
-        var blob = new Blob([parts.join('')], { type: 'image/svg+xml' });
-        var url = URL.createObjectURL(blob);
-        var link = document.createElement('a');
-        link.download = 'GraphOSINT-export.svg';
-        link.href = url;
-        link.click();
-        URL.revokeObjectURL(url);
-        showToast("SVG export complete.", "success");
+        return { svg: parts.join(''), width: width, height: height, background: bgColor };
     }
 
     function exportJSON() {
