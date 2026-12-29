@@ -1099,18 +1099,39 @@
             }
 
             function restoreSession(saved) {
+                var entities = keepRealEntities(saved.nodes);
+                var links = keepJoinedEdges(saved.edges, entities.kept);
+
                 // Putting the case back is not a change to it: it belongs in
                 // neither the undo history nor a fresh save.
                 isHoverEffect = true;
                 try {
-                    nodes.add(saved.nodes);
-                    edges.add(saved.edges || []);
+                    nodes.add(entities.kept);
+                    edges.add(links.kept);
                 } catch (err) {
+                    // One unusable row must not cost the whole case, so the
+                    // rest is put back one at a time.
                     console.error("Corrupted session", err);
-                    showToast("Part of the saved session could not be read.", "error");
+                    addOneByOne(entities.kept, links.kept);
                 } finally {
                     isHoverEffect = false;
                 }
+
+                if (entities.dropped || links.dropped) {
+                    console.warn("Dropped " + entities.dropped + " unusable entities and " + links.dropped + " orphaned links");
+                }
+            }
+
+            function addOneByOne(entityList, linkList) {
+                var lost = 0;
+                entityList.forEach(function(node) {
+                    if (nodes.get(node.id)) return;
+                    try { nodes.add(node); } catch (err) { lost++; }
+                });
+                linkList.forEach(function(edge) {
+                    try { edges.add(edge); } catch (err) { lost++; }
+                });
+                showToast(lost + " damaged item(s) could not be restored. The rest is here.", "error");
             }
 
             function finishStartup() {
@@ -1151,13 +1172,18 @@
             });
 
             network.on("dragEnd", function(params) {
-                if (params.nodes && params.nodes.length > 0) {
+                // A collapsed group is a view, not an entity. Writing its id
+                // back would not update anything: it would insert a row with
+                // no details, which then breaks the import and the restore.
+                var dragged = (params.nodes || []).filter(function(id) { return !network.isCluster(id); });
+
+                if (dragged.length > 0) {
                     // Where it was dropped is where it stays, and the rest
                     // of the graph settles and is pinned again.
-                    var positions = network.getPositions(params.nodes);
-                    params.nodes.forEach(function(nodeId) {
+                    var positions = network.getPositions(dragged);
+                    dragged.forEach(function(nodeId) {
                         var pos = positions[nodeId];
-                        nodes.update({ id: nodeId, x: pos.x, y: pos.y, physics: false });
+                        if (pos) nodes.update({ id: nodeId, x: pos.x, y: pos.y, physics: false });
                     });
                 } else {
                     handleGraphMutation();
@@ -1256,6 +1282,11 @@
     }
 
     // --- THEME ---
+    // The shape of a node label, which vis reads in full: a font given
+    // without it, as an imported entity may be, leaves vis reading fields
+    // that are not there.
+    var BASE_NODE_FONT = { face: 'JetBrains Mono', size: 13, align: 'center' };
+
     // Labels carry an outline in the canvas color so they stay readable where
     // they cross an edge or another label on a dense graph.
     function nodeFontTheme() {
@@ -1277,7 +1308,7 @@
         var theme = nodeFontTheme();
         var edgeTheme = edgeFontTheme();
         isHoverEffect = true;
-        nodes.update(nodes.get().map(n => ({ id: n.id, font: Object.assign({}, n.font, theme) })));
+        nodes.update(nodes.get().map(n => ({ id: n.id, font: Object.assign({}, BASE_NODE_FONT, n.font, theme) })));
         edges.update(edges.get().filter(e => e.label).map(e => ({ id: e.id, font: edgeTheme })));
         isHoverEffect = false;
     }
@@ -1285,13 +1316,19 @@
     // A graph saved before icons replaced the colored discs still carries the
     // old round images, so redraw every node from its entity config on load.
     function refreshNodeIcons() {
-        nodes.update(nodes.get().map(function(n) {
+        // An entity with no icon to draw is left alone: asking vis for the
+        // image shape without an image takes the whole graph down.
+        nodes.update(nodes.get().filter(isRealEntity).map(function(n) {
             var config = ENTITY_CONFIG[n.details && n.details.TypeKey];
-            if (!config) return { id: n.id, shape: 'image' };
+            if (!config) return { id: n.id };
             var tags = n.tags || [];
             var color = tags.length > 0 ? tags[tags.length - 1].color : config.color;
             var update = { id: n.id, shape: 'image', color: Object.assign({}, n.color, { border: color }) };
-            if (String(n.image).startsWith('data:')) update.image = createIconUrl(config.path, color);
+
+            // The image shape without an image is what vis refuses, so one is
+            // always drawn here unless the entity carries a fetched favicon.
+            var fetched = typeof n.image === 'string' && /^https?:/.test(n.image);
+            if (!fetched) update.image = createIconUrl(config.path, color);
             return update;
         }));
     }
@@ -1642,7 +1679,7 @@
                     x: anchor.x,
                     y: anchor.y,
                     color: { border: ENTITY_CONFIG.id.color, highlight: { border: '#FFFFFF' } },
-                    font: Object.assign({ face: 'JetBrains Mono', size: 13, align: 'center' }, nodeFontTheme())
+                    font: Object.assign({}, BASE_NODE_FONT, nodeFontTheme())
                 }
             });
             if (network.isCluster(clusterId)) usernameClusterIds.push(clusterId);
@@ -1930,6 +1967,42 @@
         e.preventDefault();
         addLinkFromInput();
     });
+
+    // --- WHAT COUNTS AS AN ENTITY ---
+    // A saved case can hold rows that are not entities: a collapsed group
+    // written out by an older version, or an entry damaged some other way.
+    // They have no details, so vis refuses them and takes the whole load
+    // down with them, edges included. They are dropped on the way in.
+    var CLUSTER_ID_PREFIX = 'usernames:';
+
+    function isRealEntity(node) {
+        if (!node || node.id === undefined || node.id === null) return false;
+        if (String(node.id).indexOf(CLUSTER_ID_PREFIX) === 0) return false;
+        return !!node.details;
+    }
+
+    function keepRealEntities(list) {
+        var kept = [];
+        var dropped = 0;
+        (Array.isArray(list) ? list : []).forEach(function(node) {
+            if (isRealEntity(node)) kept.push(node);
+            else dropped++;
+        });
+        return { kept: kept, dropped: dropped };
+    }
+
+    // An edge is only worth keeping while both ends are.
+    function keepJoinedEdges(list, nodeList) {
+        var known = {};
+        nodeList.forEach(function(node) { known[String(node.id)] = true; });
+        var kept = [];
+        var dropped = 0;
+        (Array.isArray(list) ? list : []).forEach(function(edge) {
+            if (edge && known[String(edge.from)] && known[String(edge.to)]) kept.push(edge);
+            else dropped++;
+        });
+        return { kept: kept, dropped: dropped };
+    }
 
     // Links already held by an entity, old single-link data included.
     function linksOf(details) {
@@ -3328,19 +3401,21 @@
 
     function importNativeGraph(data) {
         var safeNodes = [];
+        var dropped = 0;
         if (data.nodes && Array.isArray(data.nodes)) {
             data.nodes.forEach(function(n) {
+                if (!isRealEntity(n)) { dropped++; return; }
                 if (n.id && n.details) {
                     safeNodes.push({
                         id: escapeHTML(String(n.id)),
                         x: Number(n.x) || 0,
                         y: Number(n.y) || 0,
                         label: n.label ? String(n.label) : "",
-                        shape: n.shape,
+                        shape: n.image ? n.shape : undefined,
                         image: n.image,
                         size: Number(n.size) || 24,
                         color: n.color,
-                        font: n.font,
+                        font: Object.assign({}, BASE_NODE_FONT, n.font),
                         borderWidth: 2,
                         physics: n.physics === false ? false : undefined,
                         details: n.details,
@@ -3369,16 +3444,35 @@
                         to: escapeHTML(String(ed.to)),
                         label: edLabel,
                         color: edLabel ? { color: colorForEdgeLabel(edLabel), highlight: '#FFFFFF' } : undefined,
-                        font: ed.font
+                        // A labelled link with no font of its own leaves vis
+                        // reading fields that are not there, so it gets the
+                        // theme's.
+                        font: ed.font || edgeFontTheme()
                     });
                 }
             });
         }
 
-        nodes.add(safeNodes);
-        edges.add(safeEdges);
+        // An id already on the graph would make vis refuse the whole batch,
+        // so what is already here is left alone and the rest comes in.
+        var fresh = safeNodes.filter(function(node) { return !nodes.get(node.id); });
+        var skipped = safeNodes.length - fresh.length;
+        var links = keepJoinedEdges(safeEdges, nodes.get().concat(fresh))
+            .kept.filter(function(edge) { return !edges.get(edge.id); });
+
+        try {
+            nodes.add(fresh);
+            edges.add(links);
+        } catch (err) {
+            console.error("Import error", err);
+            addOneByOne(fresh, links);
+        }
+
         refreshNodeIcons();
-        showToast("Database loaded.", "success");
+        var message = fresh.length + " entities loaded";
+        if (skipped) message += ", " + skipped + " already here";
+        if (dropped) message += ", " + dropped + " unusable";
+        showToast(message + ".", "success");
     }
 
     // --- CASE EXPORT IMPORT ---
