@@ -805,6 +805,84 @@ async function main() {
             await page.close();
         }
 
+        console.log('an entity that is only a lead');
+        {
+            const page = await freshPage(browser, null);
+            const made = await page.evaluate(async () => {
+                openNodeModalAtPos();
+                document.getElementById('nodeType').value = 'email';
+                syncTypeFields();
+                document.getElementById('nodeValue').value = 'maybe@example.com';
+                writeField('nodeStatus', 'UNCONFIRMED');
+                saveNewNode();
+                await new Promise(r => setTimeout(r, 1500));
+
+                // And a second one, to prove the choice does not carry over.
+                openNodeModalAtPos();
+                const nextOpensOn = readField('nodeStatus');
+                document.getElementById('nodeType').value = 'email';
+                syncTypeFields();
+                document.getElementById('nodeValue').value = 'sure@example.com';
+                saveNewNode();
+                await new Promise(r => setTimeout(r, 1500));
+
+                const lead = nodes.get().find(n => n.label === 'maybe@example.com');
+                const sure = nodes.get().find(n => n.label === 'sure@example.com');
+                openSidebarFor(lead.id);
+                return {
+                    nextOpensOn,
+                    status: lead.details.Status,
+                    sureStatus: sure.details.Status,
+                    unconfirmed: isUnconfirmed(lead.details),
+                    panelSaysSo: /UNCONFIRMED/.test(document.getElementById('sidebar-content').textContent),
+                    leadId: lead.id, sureId: sure.id
+                };
+            });
+            check('the entity is saved as a lead', made.status, 'UNCONFIRMED');
+            check('the panel says so', made.panelSaysSo, true);
+            check('the next entity starts confirmed', made.nextOpensOn, 'CONFIRMED');
+            check('and is saved that way', made.sureStatus, 'CONFIRMED');
+
+            // The dashed ring is drawn, and only around the lead.
+            const rings = await page.evaluate(async (ids) => {
+                const amberAround = async (id) => {
+                    network.moveTo({ position: network.getPositions([id])[id], scale: 1 });
+                    await new Promise(r => setTimeout(r, 500));
+                    const canvas = document.querySelector('#mynetwork canvas');
+                    const ctx = canvas.getContext('2d');
+                    const ratio = canvas.width / canvas.clientWidth;
+                    const at = network.canvasToDOM(network.getPositions([id])[id]);
+                    const radius = (nodes.get(id).size + 5) * ratio;
+                    const box = ctx.getImageData(
+                        Math.round(at.x * ratio - radius - 6), Math.round(at.y * ratio - radius - 6),
+                        Math.round(radius * 2 + 12), Math.round(radius * 2 + 12)).data;
+                    let amber = 0;
+                    for (let i = 0; i < box.length; i += 4) {
+                        if (box[i] > 200 && box[i + 1] > 120 && box[i + 1] < 190 && box[i + 2] < 70) amber++;
+                    }
+                    return amber;
+                };
+                return { lead: await amberAround(ids.leadId), sure: await amberAround(ids.sureId) };
+            }, { leadId: made.leadId, sureId: made.sureId });
+            check('a lead wears a dashed ring', rings.lead > 150, true);
+            check('a confirmed entity does not', rings.sure < 40, true);
+
+            const changed = await page.evaluate(async (id) => {
+                setNodeStatus(id, 'CONFIRMED');
+                await new Promise(r => setTimeout(r, 400));
+                return nodes.get(id).details.Status;
+            }, made.leadId);
+            check('it can be confirmed later', changed, 'CONFIRMED');
+
+            // A case export calls it something else; it means the same.
+            check('a candidate from a case export is a lead',
+                await page.evaluate(() => normaliseStatus('candidate')), 'UNCONFIRMED');
+            check('and a verified one is not',
+                await page.evaluate(() => normaliseStatus('verified')), 'CONFIRMED');
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
         console.log('an entity of no particular kind');
         {
             const page = await freshPage(browser, null);

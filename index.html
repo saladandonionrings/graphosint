@@ -553,6 +553,13 @@
                 <label class="form-label" id="valueLabel">Value</label>
                 <input type="text" class="custom-input" id="nodeValue" placeholder="ex: johndoe1" autocomplete="off">
             </div>
+            <div class="form-group">
+                <label class="form-label">Status</label>
+                <div class="radio-row">
+                    <label><input type="radio" name="nodeStatus" value="CONFIRMED" checked> Confirmed</label>
+                    <label><input type="radio" name="nodeStatus" value="UNCONFIRMED"> Unconfirmed</label>
+                </div>
+            </div>
             <div id="person-group" style="display: none;">
                 <div class="form-group">
                     <label class="form-label">Date of birth</label>
@@ -1172,7 +1179,12 @@
                 if (!selectedNodes.includes(nodeId)) network.selectNodes([nodeId]);
                 openSidebar(nodes.get(nodeId));
 
+                var unconfirmed = isUnconfirmed((nodes.get(nodeId) || {}).details);
                 menu.appendChild(buildMenuItem('ph ph-pencil-simple', "Edit entity", function() { editNode(nodeId); }));
+                menu.appendChild(buildMenuItem(
+                    unconfirmed ? 'ph ph-seal-check' : 'ph ph-question',
+                    unconfirmed ? 'Mark as confirmed' : 'Mark as unconfirmed',
+                    function() { setNodeStatus(nodeId, unconfirmed ? 'CONFIRMED' : 'UNCONFIRMED'); }));
                 menu.appendChild(buildMenuItem('ph ph-link', 'Link to...', function() { startLinking(nodeId); }));
                 menu.appendChild(buildMenuSeparator());
                 menu.appendChild(buildMenuItem('ph ph-trash', 'Delete', function() { deleteSpecificNode(nodeId); }, true));
@@ -1316,6 +1328,7 @@
             // Dragging an entity should feel alive: its neighbours follow,
             // the way they did before the graph was pinned to stop it
             // drifting on its own. Hovering still moves nothing.
+            network.on("afterDrawing", drawUncertainRings);
             network.on("afterDrawing", drawMainFocusRing);
             network.on("afterDrawing", drawTypeBands);
 
@@ -1858,6 +1871,29 @@
 
     // The identity the case is about wears a ring, so it is found at a
     // glance however big the graph gets.
+    var UNCONFIRMED_COLOR = '#F59E0B';
+
+    function drawUncertainRings(ctx) {
+        if (!network) return;
+        var uncertain = nodes.get().filter(function(n) { return isUnconfirmed(n.details); });
+        if (!uncertain.length) return;
+
+        var positions = network.getPositions(uncertain.map(function(n) { return n.id; }));
+        ctx.save();
+        ctx.setLineDash([6, 5]);
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = UNCONFIRMED_COLOR;
+        uncertain.forEach(function(node) {
+            var at = positions[node.id];
+            // A node folded into a collapsed handle has no position of its own.
+            if (!at) return;
+            ctx.beginPath();
+            ctx.arc(at.x, at.y, nodeSizeFor(node.details) + 5, 0, Math.PI * 2);
+            ctx.stroke();
+        });
+        ctx.restore();
+    }
+
     function drawMainFocusRing(ctx) {
         var focus = mainFocusNode();
         if (!focus || !network) return;
@@ -2284,6 +2320,23 @@
     // One identity carries the case. Everyone else can be placed in
     // relation to them as they are created, which is how a circle of
     // family and friends gets drawn without a second pass.
+    // What is established and what is still a lead. Anything else a case
+    // export carried is left as it was written and counts as neither.
+    var UNCONFIRMED_WORDS = /^(unconfirmed|unverified|candidate|suspected|possible|probable|alleged|to verify|hypothesis|lead)$/i;
+    var CONFIRMED_WORDS = /^(confirmed|verified|certain|established)$/i;
+
+    function isUnconfirmed(details) {
+        return !!(details && String(details["Status"] || '').toUpperCase() === 'UNCONFIRMED');
+    }
+
+    function normaliseStatus(raw) {
+        var text = String(raw || '').trim();
+        if (!text) return '';
+        if (UNCONFIRMED_WORDS.test(text)) return 'UNCONFIRMED';
+        if (CONFIRMED_WORDS.test(text)) return 'CONFIRMED';
+        return text;
+    }
+
     function mainFocusNode() {
         return nodes.get().find(function(n) {
             return n.details && n.details["Main Focus"] === 'Yes';
@@ -2648,6 +2701,7 @@
         typeChosenByHand = false;
         modalIcon = OTHER_ICONS[0].key;
         clearAllTypeFields();
+        writeField('nodeStatus', 'CONFIRMED');
         syncTypeFields();
         document.getElementById('nodeModal').style.display = 'flex';
         document.getElementById('nodeValue').focus();
@@ -2762,6 +2816,17 @@
         openSidebar(nodes.get(targetId)); // Refresh the panel
     }
     
+    function setNodeStatus(nodeId, status) {
+        document.getElementById('contextMenu').style.display = 'none';
+        var node = nodes.get(nodeId);
+        if (!node) return;
+        var details = Object.assign({}, node.details, { Status: status });
+        nodes.update({ id: nodeId, details: details });
+        network.redraw();
+        openSidebar(nodes.get(nodeId));
+        showToast(node.label + " is now " + status.toLowerCase() + ".", "success");
+    }
+
     function editNode(nodeId) {
         document.getElementById('contextMenu').style.display = 'none';
         var node = nodes.get(nodeId);
@@ -2778,6 +2843,7 @@
         // The entity already has a type: detection must not override it.
         typeChosenByHand = true;
         modalIcon = node.details.Icon ? iconByKey(node.details.Icon).key : OTHER_ICONS[0].key;
+        writeField('nodeStatus', isUnconfirmed(node.details) ? 'UNCONFIRMED' : 'CONFIRMED');
         syncTypeFields();
         fillTypeFields(type, node.details);
         syncGaiaField();
@@ -2974,6 +3040,7 @@
 
             var center = rightClickPos ? rightClickPos : network.getViewPosition();
             var ownFields = readTypeFields(type);
+            ownFields.Status = readField('nodeStatus') || 'CONFIRMED';
             if (type === 'other') ownFields.Icon = modalIcon;
             // The sites belong to the entity before it is drawn: the count
             // it wears is read off them.
@@ -3956,6 +4023,11 @@
             var r = (n.size || 24);
             var border = (n.color && n.color.border) || '#52525B';
 
+            // A lead is dashed here as it is on screen.
+            if (isUnconfirmed(n.details)) {
+                parts.push(`<circle cx="${p.x}" cy="${p.y}" r="${r + 5}" fill="none" stroke="${UNCONFIRMED_COLOR}" stroke-width="2" stroke-dasharray="6 5"/>`);
+            }
+
             // The identity the case is about wears its ring here too.
             if (isMainFocus(n.details)) {
                 parts.push(`<circle cx="${p.x}" cy="${p.y}" r="${r + 7}" fill="rgba(59,130,246,0.10)" stroke="${escapeHTML(ENTITY_CONFIG.person.color)}" stroke-width="3"/>`);
@@ -4331,7 +4403,7 @@
 
             if (raw.value) nodeData.details["Value"] = String(raw.value);
             if (raw.source) nodeData.details["Source"] = String(raw.source);
-            if (raw.status) nodeData.details["Status"] = String(raw.status);
+            if (raw.status) nodeData.details["Status"] = normaliseStatus(raw.status);
             if (raw.confidence) nodeData.details["Confidence"] = String(raw.confidence);
             if (raw.notes) nodeData.details.Notes = String(raw.notes);
 

@@ -148,6 +148,15 @@ ring spacing derived from how many nodes sit on each ring, so a large
 case stays readable. The arrange button re-runs that layout on the
 whole graph at any time.
 
+## What is established and what is a lead
+
+Every entity carries a status, chosen when it is created: `CONFIRMED`
+or `UNCONFIRMED`. A lead is drawn with a dashed amber ring on the
+graph and in the SVG export, so an unverified entity is never mistaken
+for an established one. Right-clicking an entity switches it either
+way without reopening the form. A case export that calls a node
+`candidate`, `suspected` or `unverified` is read as a lead.
+
 ## Importing a case
 
 `Import JSON` takes a GraphOSINT export, or a foreign case export whose
