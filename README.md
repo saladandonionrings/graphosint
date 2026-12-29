@@ -139,7 +139,9 @@ types on CSV and case imports.
 
 Once the layout settles it is pinned, and no two entities are left
 sitting on top of each other: anything closer than a node's width is
-pushed apart, including entities created on the same spot.
+pushed apart, including entities created on the same spot. Labels sit
+on a plate of the canvas color, so a link crossing one does not run
+through the text.
 
 Imported cases are laid out as a radial tree around their target, with
 ring spacing derived from how many nodes sit on each ring, so a large

@@ -1513,12 +1513,13 @@
     // that are not there.
     var BASE_NODE_FONT = { face: 'JetBrains Mono', size: 13, align: 'center' };
 
-    // Labels carry an outline in the canvas color so they stay readable where
-    // they cross an edge or another label on a dense graph.
+    // Labels sit on a plate of the canvas color rather than wearing an
+    // outline: an outline still lets a line show through the gaps between
+    // letters, and a label an edge runs across has to stay readable.
     function nodeFontTheme() {
         return document.documentElement.classList.contains('light')
-            ? { color: '#0F172A', strokeWidth: 4, strokeColor: '#F1F5F9' }
-            : { color: '#F8FAFC', strokeWidth: 4, strokeColor: '#09090B' };
+            ? { color: '#0F172A', background: '#F1F5F9', strokeWidth: 0 }
+            : { color: '#F8FAFC', background: '#09090B', strokeWidth: 0 };
     }
 
     // An edge label sits on a plate of the canvas color, so it stays readable
@@ -1886,7 +1887,11 @@
         ctx.font = '600 15px "JetBrains Mono", monospace';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'alphabetic';
+        var plate = document.documentElement.classList.contains('light') ? '#F1F5F9' : '#09090B';
         typeBands.forEach(function(band) {
+            var width = ctx.measureText(band.title).width;
+            ctx.fillStyle = plate;
+            ctx.fillRect(band.x - 4, band.y - 14, width + 8, 19);
             ctx.fillStyle = band.color;
             ctx.fillText(band.title, band.x, band.y);
         });
@@ -3969,7 +3974,12 @@
                 parts.push(`<image href="${escapeHTML(n.image)}" x="${p.x - r}" y="${p.y - r}" width="${r * 2}" height="${r * 2}"/>`);
             }
 
-            parts.push(`<text x="${p.x}" y="${p.y + r + 18}" text-anchor="middle" font-size="13" font-family="monospace" fill="${textColor}">${escapeHTML(n.label || '')}</text>`);
+            var label = n.label || '';
+            if (label) {
+                var plate = label.length * 7.9 + 8;
+                parts.push(`<rect x="${p.x - plate / 2}" y="${p.y + r + 5}" width="${plate}" height="18" fill="${bgColor}"/>`);
+                parts.push(`<text x="${p.x}" y="${p.y + r + 18}" text-anchor="middle" font-size="13" font-family="monospace" fill="${textColor}">${escapeHTML(label)}</text>`);
+            }
         });
 
         parts.push('</svg>');

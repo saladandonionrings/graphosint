@@ -757,6 +757,54 @@ async function main() {
             await exported.close();
         }
 
+        console.log('a line never runs through a label');
+        {
+            const page = await freshPage(browser, null);
+            const crossed = await page.evaluate(async () => {
+                const put = (id, label, x, y) => {
+                    const data = buildNodeData('company', label, '', null);
+                    data.id = id; data.tags = []; data.photos = [];
+                    data.x = x; data.y = y; data.physics = false;
+                    nodes.add(data);
+                };
+                // An edge drawn straight through where the middle label sits.
+                put('left', 'Left End', -400, 60);
+                put('right', 'Right End', 400, 60);
+                put('mid', 'White Phosphorus', 0, 20);
+                // A colour no anti-aliased grey letter can be mistaken for.
+                edges.add({ id: 'crossing', from: 'left', to: 'right', color: { color: '#FF0000' }, font: edgeFontTheme() });
+                await new Promise(r => setTimeout(r, 2500));
+                network.moveTo({ position: { x: 0, y: 40 }, scale: 1 });
+                await new Promise(r => setTimeout(r, 600));
+
+                const canvas = document.querySelector('#mynetwork canvas');
+                const ctx = canvas.getContext('2d');
+                const ratio = canvas.width / canvas.clientWidth;
+                const at = network.canvasToDOM(network.getPositions(['mid']).mid);
+                const size = nodes.get('mid').size;
+
+                // Well inside the label's own plate, where the line would run.
+                const width = Math.round(100 * ratio);
+                const data = ctx.getImageData(
+                    Math.round(at.x * ratio - width / 2),
+                    Math.round((at.y + size + 7) * ratio),
+                    width, Math.round(16 * ratio)).data;
+
+                let line = 0, ink = 0;
+                for (let i = 0; i < data.length; i += 4) {
+                    const r = data[i], g = data[i + 1], b = data[i + 2];
+                    if (r > 90 && g < 60 && b < 60) line++;
+                    if (r > 200 && g > 200 && b > 200) ink++;
+                }
+                return { line, ink, plate: nodes.get('mid').font.background };
+            });
+            check('the label sits on a plate', !!crossed.plate, true);
+            check('the label is drawn', crossed.ink > 100, true);
+            check('and no line shows through it', crossed.line, 0);
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
         console.log('an entity of no particular kind');
         {
             const page = await freshPage(browser, null);
