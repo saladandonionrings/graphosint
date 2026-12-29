@@ -603,6 +603,90 @@ async function main() {
             check('drawn from its kind again', back.isGlyph, true);
             check('no errors', page.errors, []);
             await page.close();
+
+            // A square photo in an export is the giveaway that it was
+            // pasted in rather than drawn, so both exports are probed on
+            // their pixels, not on their markup.
+            const exported = await freshPage(browser, SUBJECT);
+            const round = await exported.evaluate(async () => {
+                const red = (() => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = 400; canvas.height = 200;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#FF0000'; ctx.fillRect(0, 0, 400, 200);
+                    return canvas.toDataURL('image/jpeg', 1);
+                })();
+                nodes.update({ id: 'a1', photos: [{ id: 'p1', dataUrl: red }] });
+                refreshNodeIcons();
+                await new Promise(r => setTimeout(r, 3500));
+                network.moveTo({ position: { x: 0, y: 0 }, scale: 1 });
+                await new Promise(r => setTimeout(r, 400));
+
+                const radius = nodes.get('a1').size;
+                const isRed = pixel => pixel[0] > 200 && pixel[1] < 80;
+
+                // The PNG export copies the live canvas.
+                const png = await new Promise(resolve => { withExportableCanvas(c => resolve(c.toDataURL('image/png'))); });
+                const fromPng = await new Promise(resolve => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = img.width; canvas.height = img.height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0);
+                        const live = document.querySelector('#mynetwork canvas');
+                        const ratio = img.width / live.clientWidth;
+                        const at = network.canvasToDOM(network.getPositions(['a1']).a1);
+                        const r = radius * ratio;
+                        const read = (dx, dy) => Array.from(ctx.getImageData(
+                            Math.round(at.x * ratio + dx), Math.round(at.y * ratio + dy), 1, 1).data).slice(0, 3);
+                        resolve({ centre: read(0, 0), corner: read(r * 0.82, r * 0.82) });
+                    };
+                    img.src = png;
+                });
+
+                // The SVG export is built by hand from the node positions.
+                let svgText = '';
+                const realBlob = window.Blob;
+                window.Blob = function(parts, opts) {
+                    if (opts && opts.type === 'image/svg+xml') svgText = parts.join('');
+                    return new realBlob(parts, opts);
+                };
+                exportSVG();
+                window.Blob = realBlob;
+
+                const box = svgText.match(/viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"/).slice(1).map(Number);
+                const at = network.getPositions(['a1']).a1;
+                const fromSvg = await new Promise(resolve => {
+                    const img = new Image();
+                    img.onload = () => {
+                        const canvas = document.createElement('canvas');
+                        canvas.width = img.width; canvas.height = img.height;
+                        const ctx = canvas.getContext('2d');
+                        ctx.drawImage(img, 0, 0);
+                        const read = (dx, dy) => Array.from(ctx.getImageData(
+                            Math.round(at.x - box[0] + dx), Math.round(at.y - box[1] + dy), 1, 1).data).slice(0, 3);
+                        resolve({ centre: read(0, 0), corner: read(radius * 0.82, radius * 0.82) });
+                    };
+                    img.onerror = () => resolve(null);
+                    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText);
+                });
+
+                return {
+                    pngHasPhoto: isRed(fromPng.centre),
+                    pngCornerRed: isRed(fromPng.corner),
+                    svgRendered: !!fromSvg,
+                    svgHasPhoto: fromSvg && isRed(fromSvg.centre),
+                    svgCornerRed: fromSvg && isRed(fromSvg.corner)
+                };
+            });
+            check('the PNG export holds the photo', round.pngHasPhoto, true);
+            check('and cuts it to a circle', round.pngCornerRed, false);
+            check('the SVG export renders', round.svgRendered, true);
+            check('holds the photo too', round.svgHasPhoto, true);
+            check('and cuts it to a circle as well', round.svgCornerRed, false);
+            check('no errors', exported.errors, []);
+            await exported.close();
         }
 
         console.log('an entity of no particular kind');

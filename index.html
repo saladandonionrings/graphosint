@@ -3711,11 +3711,30 @@
             }
         });
 
-        nodeList.forEach(function(n) {
+        nodeList.forEach(function(n, index) {
             var p = positions[n.id];
             if (!p) return;
             var r = (n.size || 24);
-            if (n.image) parts.push(`<image href="${escapeHTML(n.image)}" x="${p.x - r}" y="${p.y - r}" width="${r * 2}" height="${r * 2}"/>`);
+            var border = (n.color && n.color.border) || '#52525B';
+
+            // The identity the case is about wears its ring here too.
+            if (isMainFocus(n.details)) {
+                parts.push(`<circle cx="${p.x}" cy="${p.y}" r="${r + 7}" fill="rgba(59,130,246,0.10)" stroke="${escapeHTML(ENTITY_CONFIG.person.color)}" stroke-width="3"/>`);
+            }
+
+            if (n.image && n.shape === 'circularImage') {
+                // A face is cut to a circle on screen and must be cut to one
+                // here: a square photo in the export is the giveaway that it
+                // was pasted in rather than drawn. The image is cropped to
+                // fill rather than squashed into the box.
+                var clipId = 'face' + index;
+                parts.push(`<clipPath id="${clipId}"><circle cx="${p.x}" cy="${p.y}" r="${r}"/></clipPath>`);
+                parts.push(`<image href="${escapeHTML(n.image)}" x="${p.x - r}" y="${p.y - r}" width="${r * 2}" height="${r * 2}" preserveAspectRatio="xMidYMid slice" clip-path="url(#${clipId})"/>`);
+                parts.push(`<circle cx="${p.x}" cy="${p.y}" r="${r}" fill="none" stroke="${escapeHTML(border)}" stroke-width="3"/>`);
+            } else if (n.image) {
+                parts.push(`<image href="${escapeHTML(n.image)}" x="${p.x - r}" y="${p.y - r}" width="${r * 2}" height="${r * 2}"/>`);
+            }
+
             parts.push(`<text x="${p.x}" y="${p.y + r + 18}" text-anchor="middle" font-size="13" font-family="monospace" fill="${textColor}">${escapeHTML(n.label || '')}</text>`);
         });
 
