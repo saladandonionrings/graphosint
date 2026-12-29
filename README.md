@@ -46,6 +46,14 @@ An email also records the sites the address is registered on, each
 with the page it was found through, and a Google address gets a GAIA
 ID field whose Maps contributions page is linked from the panel.
 
+## Tests
+
+`tests/` drives the real page in a headless browser over the flows that
+matter: linking two entities, linking a collapsed group, dragging,
+what survives a reload, overlap, and that creating never deletes.
+
+    cd tests && npm install && npx playwright install chromium && npm test
+
 ## Discord
 
 `bot/` is a Discord bot that browses a case inside a channel, read-only:
@@ -75,8 +83,13 @@ its own account, so each keeps its own favicon, profile link and place
 in the graph, and they collapse under a single handle like any other
 accounts.
 
-Linking a collapsed handle to an entity links every account behind it,
-one edge each, and leaves the group collapsed.
+Linking is two clicks: the entity, then what to link it to. Escape
+leaves the mode. A pair already joined is not given a second link.
+Linking a collapsed handle links every account behind it, one edge
+each, and leaves the group collapsed.
+
+Dragging an entity pulls its neighbours along, then the graph settles
+and is pinned again. Hovering moves nothing.
 
 The same handle found on several sites is collapsed into one `@handle`
 node once the graph passes fifteen entities, since a dozen near

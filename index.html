@@ -13,6 +13,7 @@
         /* A shared copy is read-only: everything that writes to the case
            is gone from it, not just disabled. */
         html.viewer [data-editing] { display: none !important; }
+        #mynetwork.linking { cursor: crosshair; }
         .link-line { display: flex; align-items: flex-start; gap: 6px; }
         .link-line + .link-line { margin-top: 6px; }
         .link-line > a, .link-line > span { flex: 1; min-width: 0; }
@@ -894,6 +895,8 @@
     var editingNodeId = null;
     var isHoverEffect = false;
     var directedMode = false;
+    var linkMode = false;
+    var linkFrom = null;
 
     // A copy exported for sharing carries its case in the page and opens
     // read-only: no editing, and nothing written to the reader's browser.
@@ -931,49 +934,45 @@
             edges: { width: 2, color: { color: '#52525B', highlight: '#3B82F6' }, smooth: { type: 'continuous' }, arrows: { to: { enabled: false, scaleFactor: 0.6 } } },
             physics: { solver: 'forceAtlas2Based', forceAtlas2Based: { gravitationalConstant: -220, centralGravity: 0.005, springLength: 220, springConstant: 0.05, damping: 0.5, avoidOverlap: 1 } },
             interaction: { hover: true, multiselect: true },
-            manipulation: {
-                enabled: false,
-                addEdge: function(edgeData, callback) {
-                    if (edgeData.from === edgeData.to) {
-                        showToast("Cannot link an entity to itself.", "error");
-                        callback(null);
-                        return;
-                    }
-
-                    var from = accountsBehind(edgeData.from);
-                    var to = accountsBehind(edgeData.to);
-
-                    // A collapsed handle is a view of several accounts, and
-                    // the edge vis offers would point at a node the data does
-                    // not hold. Link every account behind it instead, and
-                    // leave the group collapsed.
-                    if (from.length > 1 || to.length > 1) {
-                        callback(null);
-                        var made = [];
-                        from.forEach(function(a) {
-                            to.forEach(function(b) {
-                                if (a !== b) made.push({ id: generateSafeUUID(), from: a, to: b });
-                            });
-                        });
-                        edges.add(made);
-                        applyUsernameGrouping();
-                        showToast(made.length + " links created, group kept.", "success");
-                    } else {
-                        callback(edgeData);
-                        showToast("Link created.", "success");
-                    }
-
-                    network.disableEditMode();
-                    document.getElementById('btn-link').classList.remove('active');
-                }
-            }
+            manipulation: { enabled: false }
             
         };
         
         network = new vis.Network(container, data, options);
 
-        network.on("selectNode", function (params) { openSidebarFor(params.nodes[0]); });
-        network.on("deselectNode", function () { closeSidebar(); });
+        network.on("selectNode", function (params) {
+            if (linkMode) return;
+            openSidebarFor(params.nodes[0]);
+        });
+        network.on("deselectNode", function () {
+            if (linkMode) return;
+            closeSidebar();
+        });
+
+        // Linking is two clicks of ours rather than a drag of the library's:
+        // vis refuses an edge that touches a collapsed group before any code
+        // of ours is reached, and a group is exactly what one wants to link.
+        network.on("click", function (params) {
+            if (!linkMode) return;
+            var clicked = params.nodes && params.nodes.length ? params.nodes[0] : null;
+
+            if (!clicked) { stopLinkMode("Link mode off."); return; }
+
+            if (linkFrom === null) {
+                linkFrom = clicked;
+                network.selectNodes([clicked]);
+                showToast("Now click what to link it to.", "info");
+                return;
+            }
+
+            if (clicked === linkFrom) {
+                showToast("Pick a different entity.", "error");
+                return;
+            }
+
+            createLinks(linkFrom, clicked);
+            stopLinkMode(null);
+        });
 
             // --- NEIGHBOR HIGHLIGHT ON HOVER ---
             network.on("hoverNode", function(params) { setHoverHighlight(params.node); });
@@ -1009,6 +1008,7 @@
             // 2. A GROUPED HANDLE: the entities behind it are not on screen
             else if (nodeId && network.isCluster(nodeId)) {
                 openGroupSidebar(nodeId);
+                menu.appendChild(buildMenuItem('ph ph-link', 'Link every account to...', function() { startLinking(nodeId); }));
                 menu.appendChild(buildMenuItem('ph ph-arrows-out', 'Expand this group', function() {
                     document.getElementById('contextMenu').style.display = 'none';
                     expandOneUsernameGroup(nodeId);
@@ -1020,7 +1020,7 @@
                 openSidebar(nodes.get(nodeId));
 
                 menu.appendChild(buildMenuItem('ph ph-pencil-simple', "Edit entity", function() { editNode(nodeId); }));
-                menu.appendChild(buildMenuItem('ph ph-link', 'Link to...', function() { startLinking(); }));
+                menu.appendChild(buildMenuItem('ph ph-link', 'Link to...', function() { startLinking(nodeId); }));
                 menu.appendChild(buildMenuSeparator());
                 menu.appendChild(buildMenuItem('ph ph-trash', 'Delete', function() { deleteSpecificNode(nodeId); }, true));
             }
@@ -1139,8 +1139,21 @@
             nodes.on('*', handleGraphMutation);
             edges.on('*', handleGraphMutation);
 
+            // Dragging an entity should feel alive: its neighbours follow,
+            // the way they did before the graph was pinned to stop it
+            // drifting on its own. Hovering still moves nothing.
+            network.on("dragStart", function(params) {
+                if (!params.nodes || params.nodes.length === 0) return;
+                isHoverEffect = true;
+                nodes.update(nodes.get().map(n => ({ id: n.id, physics: true })));
+                isHoverEffect = false;
+                network.startSimulation();
+            });
+
             network.on("dragEnd", function(params) {
                 if (params.nodes && params.nodes.length > 0) {
+                    // Where it was dropped is where it stays, and the rest
+                    // of the graph settles and is pinned again.
                     var positions = network.getPositions(params.nodes);
                     params.nodes.forEach(function(nodeId) {
                         var pos = positions[nodeId];
@@ -2025,9 +2038,10 @@
 
     document.getElementById('nodeValue').addEventListener('input', syncGaiaField);
     // --- CONTEXT MENU ACTIONS ---
-    function startLinking() {
+    function startLinking(fromId) {
         document.getElementById('contextMenu').style.display = 'none';
-        toggleEdgeMode();
+        if (linkMode) stopLinkMode(null);
+        startLinkMode(fromId || null);
     }
 
     function deleteSpecificNode(nodeId) {
@@ -2193,16 +2207,66 @@
     }
 
     function toggleEdgeMode() {
-        const btn = document.getElementById('btn-link');
-        if (btn && btn.classList.contains('active')) {
-            network.disableEditMode();
-            if(btn) btn.classList.remove('active');
-            showToast("Link mode disabled.");
+        if (linkMode) stopLinkMode("Link mode off.");
+        else startLinkMode(null);
+    }
+
+    function startLinkMode(fromId) {
+        linkMode = true;
+        linkFrom = fromId;
+        var btn = document.getElementById('btn-link');
+        if (btn) btn.classList.add('active');
+        document.getElementById('mynetwork').classList.add('linking');
+        showToast(fromId ? "Click what to link it to." : "Click one entity, then the other.", "info");
+    }
+
+    function stopLinkMode(message) {
+        linkMode = false;
+        linkFrom = null;
+        var btn = document.getElementById('btn-link');
+        if (btn) btn.classList.remove('active');
+        document.getElementById('mynetwork').classList.remove('linking');
+        network.unselectAll();
+        if (message) showToast(message);
+    }
+
+    // What an endpoint stands for, and what already joins two of them.
+    function edgeExists(fromId, toId) {
+        return edges.get().some(function(edge) {
+            return (String(edge.from) === fromId && String(edge.to) === toId) ||
+                   (String(edge.from) === toId && String(edge.to) === fromId);
+        });
+    }
+
+    function createLinks(fromId, toId) {
+        var from = accountsBehind(fromId);
+        var to = accountsBehind(toId);
+        var grouped = from.length > 1 || to.length > 1;
+
+        // Linking a collapsed handle links every account behind it, and the
+        // group stays as it was. A pair already joined is left alone rather
+        // than given a second edge.
+        var made = [];
+        var already = 0;
+        from.forEach(function(a) {
+            to.forEach(function(b) {
+                if (a === b) return;
+                if (edgeExists(String(a), String(b))) { already++; return; }
+                made.push({ id: generateSafeUUID(), from: a, to: b });
+            });
+        });
+
+        if (made.length) edges.add(made);
+        if (grouped) applyUsernameGrouping();
+
+        if (!made.length) {
+            showToast(already ? "Already linked." : "Nothing to link.", "error");
+        } else if (made.length === 1) {
+            showToast("Link created.", "success");
         } else {
-            network.addEdgeMode();
-            if(btn) btn.classList.add('active');
-            showToast("Link mode active: drag from one entity to another.", "info");
+            showToast(made.length + " links created, group kept.", "success");
         }
+        return made.length;
     }
 
     function deleteSelected() {
@@ -2922,6 +2986,7 @@
             var activeTag = document.activeElement.tagName.toLowerCase();
             if (activeTag === 'input' || activeTag === 'textarea') return;
 
+            if (e.key === 'Escape' && linkMode) { stopLinkMode("Link mode off."); return; }
             if (viewerMode) return;
 
             if (e.ctrlKey || e.metaKey) { // Supports Mac (Cmd) and Windows/Linux (Ctrl)

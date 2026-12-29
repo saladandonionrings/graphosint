@@ -1,0 +1,9 @@
+{
+  "name": "graphosint-tests",
+  "private": true,
+  "scripts": { "test": "node run.js" },
+  "devDependencies": {
+    "playwright": "^1.49.0",
+    "vis-network": "9.1.9"
+  }
+}
