@@ -2419,13 +2419,35 @@
 
     function deleteSelected() {
         var selection = network.getSelection();
-        if(selection.nodes.length > 0 || selection.edges.length > 0) {
-            network.deleteSelected();
-            showToast("Selection deleted.", "success");
-            closeSidebar();
-        } else {
+        if (selection.nodes.length === 0 && selection.edges.length === 0) {
             showToast("Select an item to delete first.", "error");
+            return;
         }
+
+        // A selected group stands for the accounts behind it, and vis would
+        // delete the view node instead, leaving the accounts stranded.
+        var doomed = {};
+        selection.nodes.forEach(function(id) {
+            accountsBehind(id).forEach(function(real) { doomed[String(real)] = true; });
+        });
+        var entities = Object.keys(doomed);
+
+        // Deleting several at once is worth a word first: one keystroke
+        // should not quietly take a whole group out of the case.
+        if (entities.length > 1 && !confirm("Delete " + entities.length + " entities and their links?")) return;
+
+        // Their links go with them: a link to an entity that is gone is the
+        // kind of leftover that breaks a case on the way back in.
+        var orphaned = edges.get()
+            .filter(function(edge) { return doomed[String(edge.from)] || doomed[String(edge.to)]; })
+            .map(function(edge) { return edge.id; });
+
+        edges.remove(orphaned.concat(selection.edges));
+        nodes.remove(entities);
+        closeSidebar();
+
+        var what = entities.length ? entities.length + " entities" : selection.edges.length + " links";
+        showToast(what + " deleted. Ctrl+Z puts them back.", "success");
     }
 
     function closeNodeModal() { 
@@ -2801,7 +2823,9 @@
                 ? tags[tags.length - 1].color
                 : (config ? config.color : (node.color && node.color.border));
             var update = { id: nodeId, tags: tags, color: Object.assign({}, node.color, { border: color }) };
-            if (config && String(node.image).startsWith('data:')) update.image = createIconUrl(config.path, color);
+            if (config && String(node.image).startsWith('data:')) {
+                update.image = createIconUrl(iconPathFor(node.details && node.details.TypeKey, node.details, config), color);
+            }
             nodes.update(update);
             openSidebar(nodes.get(nodeId));
         }
@@ -3138,6 +3162,14 @@
 
             if (e.key === 'Escape' && linkMode) { stopLinkMode("Link mode off."); return; }
             if (viewerMode) return;
+
+            // Suppr on a French keyboard, Delete elsewhere. Backspace is
+            // the Mac laptop equivalent, where there is no Delete key.
+            if (e.key === 'Delete' || e.key === 'Backspace') {
+                e.preventDefault();
+                deleteSelected();
+                return;
+            }
 
             if (e.ctrlKey || e.metaKey) { // Supports Mac (Cmd) and Windows/Linux (Ctrl)
                 if (e.key === 'z') { e.preventDefault(); undo(); }

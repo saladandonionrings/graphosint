@@ -83,6 +83,10 @@ its own account, so each keeps its own favicon, profile link and place
 in the graph, and they collapse under a single handle like any other
 accounts.
 
+Suppr or Delete removes the selected entities and the links that hung
+off them; Ctrl+Z puts them back. Deleting a collapsed group removes the
+accounts behind it, after a word of warning.
+
 The Other classification is for anything the list does not name: a
 vehicle, an object, an event. Pick its icon from the selection in the
 entity form.

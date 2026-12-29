@@ -307,6 +307,34 @@ async function main() {
             await page.close();
         }
 
+        console.log('the delete key');
+        {
+            const page = await freshPage(browser, SUBJECT);
+            await page.evaluate(() => edges.add({ id: 'e1', from: 'a1', to: 'a2', label: 'USES' }));
+            await page.waitForTimeout(3600);
+
+            await page.evaluate(() => { window.confirm = () => true; });
+            await clickEntity(page, 'a2');
+            await page.keyboard.press('Delete');
+            await page.waitForTimeout(400);
+            check('Delete removes the selected entity', await page.evaluate(() => nodes.length), 1);
+            check('and the link that hung off it', await page.evaluate(() => edges.length), 0);
+            check('undo puts it back', await page.evaluate(async () => { undo(); await new Promise(r => setTimeout(r, 600)); return nodes.length; }), 2);
+
+            // A group stands for the accounts behind it.
+            const grouped = await freshPage(browser, WITH_GROUP);
+            await grouped.evaluate(() => { window.confirm = () => true; });
+            const before = await grouped.evaluate(() => nodes.length);
+            await clickEntity(grouped, 'usernames:kamiberth');
+            await grouped.keyboard.press('Delete');
+            await grouped.waitForTimeout(600);
+            check('Delete on a group removes the accounts behind it', await grouped.evaluate(() => nodes.length), before - 3);
+            check('and leaves no row without details', await grouped.evaluate(() => nodes.get().filter(n => !n.details).length), 0);
+            check('no errors', page.errors.concat(grouped.errors), []);
+            await page.close();
+            await grouped.close();
+        }
+
         console.log('an entity of no particular kind');
         {
             const page = await freshPage(browser, null);
