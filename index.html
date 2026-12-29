@@ -522,6 +522,60 @@
                     <label class="form-label">Date of birth</label>
                     <input type="text" class="custom-input" id="nodeDob" placeholder="ex: 14/03/1991, or 1991 if partial" autocomplete="off">
                 </div>
+                <div class="form-group">
+                    <label class="form-label">Main focus of the case</label>
+                    <div class="radio-row">
+                        <label><input type="radio" name="nodeMainFocus" value="Yes" onchange="syncRelationRow()"> Yes</label>
+                        <label><input type="radio" name="nodeMainFocus" value="" checked onchange="syncRelationRow()"> No</label>
+                    </div>
+                </div>
+                <div class="form-group" id="relation-row" style="display: none;">
+                    <label class="form-label" id="relationLabel">Relation to the main focus</label>
+                    <select class="custom-select" id="nodeRelation">
+                        <option value="">No relation</option>
+                        <optgroup label="Parents and children">
+                            <option value="Father">Father</option>
+                            <option value="Mother">Mother</option>
+                            <option value="Son">Son</option>
+                            <option value="Daughter">Daughter</option>
+                            <option value="Stepfather">Stepfather</option>
+                            <option value="Stepmother">Stepmother</option>
+                        </optgroup>
+                        <optgroup label="Siblings">
+                            <option value="Brother">Brother</option>
+                            <option value="Sister">Sister</option>
+                            <option value="Half-brother">Half-brother</option>
+                            <option value="Half-sister">Half-sister</option>
+                        </optgroup>
+                        <optgroup label="Wider family">
+                            <option value="Grandfather">Grandfather</option>
+                            <option value="Grandmother">Grandmother</option>
+                            <option value="Grandson">Grandson</option>
+                            <option value="Granddaughter">Granddaughter</option>
+                            <option value="Uncle">Uncle</option>
+                            <option value="Aunt">Aunt</option>
+                            <option value="Nephew">Nephew</option>
+                            <option value="Niece">Niece</option>
+                            <option value="Cousin">Cousin</option>
+                            <option value="In-law">In-law</option>
+                        </optgroup>
+                        <optgroup label="Couple">
+                            <option value="Husband">Husband</option>
+                            <option value="Wife">Wife</option>
+                            <option value="Partner">Partner</option>
+                            <option value="Ex-partner">Ex-partner</option>
+                        </optgroup>
+                        <optgroup label="Other ties">
+                            <option value="Friend">Friend</option>
+                            <option value="Colleague">Colleague</option>
+                            <option value="Employer">Employer</option>
+                            <option value="Employee">Employee</option>
+                            <option value="Neighbour">Neighbour</option>
+                            <option value="Roommate">Roommate</option>
+                            <option value="Acquaintance">Acquaintance</option>
+                        </optgroup>
+                    </select>
+                </div>
             </div>
             <div id="address-group" style="display: none;">
                 <div class="form-group">
@@ -924,7 +978,8 @@
 
         // --- VISUAL LINK TYPING ---
         const EDGE_TYPE_COLORS = [
-            { color: '#8B5CF6', keywords: ['FATHER', 'MOTHER', 'BROTHER', 'SISTER', 'SON', 'DAUGHTER', 'HUSBAND', 'WIFE', 'SPOUSE', 'FAMILY', 'UNCLE', 'AUNT', 'COUSIN', 'PARENT'] },
+            { color: '#8B5CF6', keywords: ['FATHER', 'MOTHER', 'BROTHER', 'SISTER', 'SON', 'DAUGHTER', 'HUSBAND', 'WIFE', 'SPOUSE', 'FAMILY', 'UNCLE', 'AUNT', 'COUSIN', 'PARENT', 'GRANDSON', 'GRANDDAUGHTER', 'NEPHEW', 'NIECE', 'IN-LAW', 'PARTNER'] },
+            { color: '#A3E635', keywords: ['FRIEND', 'COLLEAGUE', 'ROOMMATE', 'ACQUAINTANCE', 'EMPLOYER', 'EMPLOYEE'] },
             { color: '#F97316', keywords: ['LIVES', 'RESIDENCE', 'RESIDES', 'NEIGHBOR', 'ADDRESS', 'LODGES'] },
             { color: '#EAB308', keywords: ['PAYMENT', 'BANK', 'BANK ACCOUNT', 'TRANSFER', 'FINANCE', 'OWNER', 'TENANT', 'SALARY'] },
             { color: '#06B6D4', keywords: ['CALL', 'MESSAGE', 'CONTACT', 'PHONE', 'EMAIL', 'EXCHANGE', 'CORRESPONDS'] },
@@ -1220,6 +1275,7 @@
             // Dragging an entity should feel alive: its neighbours follow,
             // the way they did before the graph was pinned to stop it
             // drifting on its own. Hovering still moves nothing.
+            network.on("afterDrawing", drawMainFocusRing);
             network.on("afterDrawing", drawTypeBands);
 
             network.on("dragStart", function(params) {
@@ -1441,6 +1497,14 @@
 
     // A graph saved before icons replaced the colored discs still carries the
     // old round images, so redraw every node from its entity config on load.
+    // A photo of someone says more than the glyph for their kind, so when
+    // an entity has one it is worn as the entity's face, cut to a circle.
+    function faceOf(node) {
+        var photos = node && Array.isArray(node.photos) ? node.photos : [];
+        var first = photos.find(function(p) { return p && /^data:image\//.test(p.dataUrl); });
+        return first ? first.dataUrl : null;
+    }
+
     function refreshNodeIcons() {
         // An entity with no icon to draw is left alone: asking vis for the
         // image shape without an image takes the whole graph down.
@@ -1449,7 +1513,20 @@
             if (!config) return { id: n.id };
             var tags = n.tags || [];
             var color = tags.length > 0 ? tags[tags.length - 1].color : config.color;
-            var update = { id: n.id, shape: 'image', color: Object.assign({}, n.color, { border: color }) };
+
+            var face = faceOf(n);
+            if (face) {
+                return {
+                    id: n.id,
+                    shape: 'circularImage',
+                    image: face,
+                    size: nodeSizeFor(n.details),
+                    borderWidth: 3,
+                    color: Object.assign({}, n.color, { border: color })
+                };
+            }
+
+            var update = { id: n.id, shape: 'image', size: nodeSizeFor(n.details), borderWidth: 2, color: Object.assign({}, n.color, { border: color }) };
 
             // The image shape without an image is what vis refuses, so one is
             // always drawn here unless the entity carries a fetched favicon.
@@ -1728,6 +1805,31 @@
     // other layout runs: a block of entities says more with its kind
     // written above it.
     var typeBands = null;
+
+    // The identity the case is about wears a ring, so it is found at a
+    // glance however big the graph gets.
+    function drawMainFocusRing(ctx) {
+        var focus = mainFocusNode();
+        if (!focus || !network) return;
+        var at = network.getPositions([focus.id])[focus.id];
+        if (!at) return;
+
+        // Tight enough to clear the label vis draws under the icon.
+        var radius = nodeSizeFor(focus.details) + 7;
+        ctx.save();
+        ctx.beginPath();
+        ctx.arc(at.x, at.y, radius, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(59, 130, 246, 0.10)';
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(at.x, at.y, radius, 0, Math.PI * 2);
+        ctx.strokeStyle = ENTITY_CONFIG.person.color;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+
+        ctx.restore();
+    }
 
     function drawTypeBands(ctx) {
         if (!typeBands) return;
@@ -2091,7 +2193,7 @@
     // platform. Each one shows its own group of fields, and every field maps
     // to the detail key it is stored under.
     const TYPE_EXTRA_FIELDS = {
-        person:  { group: 'person-group', fields: { nodeDob: 'Date of Birth' } },
+        person:  { group: 'person-group', fields: { nodeDob: 'Date of Birth', nodeMainFocus: 'Main Focus' } },
         address: { group: 'address-group', fields: {
             nodeAddressLine2: 'Address Line 2',
             nodePostalCode: 'Postal Code',
@@ -2124,6 +2226,66 @@
 
     function keepsSiteList(type) { return type === 'email' || type === 'phone'; }
 
+    // --- WHO THE CASE IS ABOUT ---
+    // One identity carries the case. Everyone else can be placed in
+    // relation to them as they are created, which is how a circle of
+    // family and friends gets drawn without a second pass.
+    function mainFocusNode() {
+        return nodes.get().find(function(n) {
+            return n.details && n.details["Main Focus"] === 'Yes';
+        }) || null;
+    }
+
+    function isMainFocus(details) {
+        return !!(details && details["Main Focus"] === 'Yes');
+    }
+
+    // The main focus is drawn larger, so the eye lands on it first.
+    function nodeSizeFor(details) { return isMainFocus(details) ? 36 : 24; }
+
+    function syncRelationRow() {
+        var focus = mainFocusNode();
+        var claiming = readField('nodeMainFocus') === 'Yes';
+        var editingFocus = editingNodeId && focus && focus.id === editingNodeId;
+        var show = !!focus && !claiming && !editingFocus;
+
+        document.getElementById('relation-row').style.display = show ? 'block' : 'none';
+        if (!show) { document.getElementById('nodeRelation').value = ''; return; }
+        document.getElementById('relationLabel').textContent =
+            'This identity is the ... of ' + String(focus.label || 'the main focus');
+    }
+
+    // Only one identity can carry the case.
+    function clearOtherMainFocus(keepId) {
+        nodes.get().forEach(function(n) {
+            if (n.id === keepId || !isMainFocus(n.details)) return;
+            var details = Object.assign({}, n.details);
+            delete details["Main Focus"];
+            nodes.update({ id: n.id, details: details, size: nodeSizeFor(details) });
+        });
+    }
+
+    function linkToMainFocus(nodeId, relation) {
+        var focus = mainFocusNode();
+        if (!focus || !relation || focus.id === nodeId) return false;
+        var label = String(relation).toUpperCase();
+        var already = edges.get().some(function(edge) {
+            return String(edge.label || '').toUpperCase() === label &&
+                   ((String(edge.from) === String(nodeId) && String(edge.to) === String(focus.id)) ||
+                    (String(edge.from) === String(focus.id) && String(edge.to) === String(nodeId)));
+        });
+        if (already) return false;
+        edges.add({
+            id: generateSafeUUID(),
+            from: nodeId,
+            to: focus.id,
+            label: label,
+            color: { color: colorForEdgeLabel(label), highlight: '#FFFFFF' },
+            font: edgeFontTheme()
+        });
+        return true;
+    }
+
     // A field is either an input addressed by id, or a radio group addressed
     // by name. "Currently in use" is the empty value of its radio group, so
     // only the former ones end up stored.
@@ -2142,6 +2304,17 @@
         });
     }
 
+    // syncTypeFields only wipes the groups it hides, so the fields of the
+    // type on screen would carry over from the last entity created: one
+    // person's date of birth landing on the next. A new entity starts
+    // from nothing.
+    function clearAllTypeFields() {
+        Object.keys(TYPE_EXTRA_FIELDS).forEach(function(type) {
+            Object.keys(TYPE_EXTRA_FIELDS[type].fields).forEach(function(id) { writeField(id, ''); });
+        });
+        document.getElementById('nodeRelation').value = '';
+    }
+
     function syncTypeFields() {
         var type = document.getElementById('nodeType').value;
 
@@ -2151,6 +2324,14 @@
             document.getElementById(spec.group).style.display = active ? 'block' : 'none';
             if (!active) Object.keys(spec.fields).forEach(id => writeField(id, ''));
         });
+
+        // An empty case has no focus yet, so the first identity is offered
+        // as one rather than having to be nominated.
+        if (type === 'person' && !editingNodeId && !mainFocusNode()) {
+            writeField('nodeMainFocus', 'Yes');
+        }
+        if (type === 'person') syncRelationRow();
+        else document.getElementById('relation-row').style.display = 'none';
 
         var picking = type === 'other';
         document.getElementById('icon-group').style.display = picking ? 'block' : 'none';
@@ -2412,6 +2593,7 @@
         setModalSites([]);
         typeChosenByHand = false;
         modalIcon = OTHER_ICONS[0].key;
+        clearAllTypeFields();
         syncTypeFields();
         document.getElementById('nodeModal').style.display = 'flex';
         document.getElementById('nodeValue').focus();
@@ -2697,7 +2879,7 @@
         var nodeData = {
             shape: 'image',
             image: imgUrl,
-            size: 24,
+            size: nodeSizeFor(extraDetails),
             label: value,
             color: {
                 border: config.color,
@@ -2749,6 +2931,11 @@
             if (ownLinks.length) nodeData.details["Links"] = ownLinks;
 
 
+            // Read before the entity is saved: once it carries the case
+            // itself, there is no earlier focus left to relate it to.
+            var relation = type === 'person' ? document.getElementById('nodeRelation').value : '';
+            var relateTo = mainFocusNode();
+
             if (editingNodeId) {
                 nodeData.id = editingNodeId;
                 nodes.update(nodeData);
@@ -2763,6 +2950,15 @@
                 nodes.add(nodeData);
                 showToast("Entity created.", "success");
                 checkDuplicateFor(nodeData.id);
+            }
+
+            if (isMainFocus(nodeData.details)) {
+                clearOtherMainFocus(nodeData.id);
+                showToast('"' + value + '" is the main focus of the case.', "success");
+            } else if (relation && relateTo && relateTo.id !== nodeData.id) {
+                if (linkToMainFocus(nodeData.id, relation)) {
+                    showToast(value + " linked as " + relation.toLowerCase() + " of " + relateTo.label + ".", "success");
+                }
             }
 
             if (extraSites.length) addSiblingAccounts(value, extraSites, center);
@@ -3033,7 +3229,7 @@
                 ? tags[tags.length - 1].color
                 : (config ? config.color : (node.color && node.color.border));
             var update = { id: nodeId, tags: tags, color: Object.assign({}, node.color, { border: color }) };
-            if (config && String(node.image).startsWith('data:')) {
+            if (config && !faceOf(node) && String(node.image).startsWith('data:')) {
                 update.image = createIconUrl(iconPathFor(node.details && node.details.TypeKey, node.details, config), color);
             }
             nodes.update(update);
@@ -3150,6 +3346,7 @@
                 if (!node) return;
                 var photos = (node.photos || []).concat(dataUrls.map(url => ({ id: generateSafeUUID(), dataUrl: url })));
                 nodes.update({ id: nodeId, photos: photos });
+                refreshNodeIcons();
                 showToast(`${dataUrls.length} photo(s) added.`, "success");
                 openSidebar(nodes.get(nodeId));
             }).catch(function() {
@@ -3162,6 +3359,8 @@
             if (!node) return;
             var photos = (node.photos || []).filter(p => p.id !== photoId);
             nodes.update({ id: nodeId, photos: photos });
+            // Its face is gone, so it goes back to the glyph for its kind.
+            refreshNodeIcons();
             openSidebar(nodes.get(nodeId));
         }
 
@@ -3811,6 +4010,8 @@
         location: 'address', address: 'address', place: 'address', city: 'address', country: 'address',
         school: 'school', university: 'school', college: 'school', education: 'school',
         workplace: 'workplace', work: 'workplace', job: 'workplace',
+        other: 'other', object: 'other', thing: 'other', vehicle: 'other',
+        document: 'other', press: 'other', article: 'other', card: 'other',
         email: 'email', mail: 'email',
         phone: 'phone', tel: 'phone', msisdn: 'phone',
         username: 'id', user: 'id', handle: 'id', alias: 'id', account: 'id',
@@ -3865,6 +4066,42 @@
             if (raw.status) nodeData.details["Status"] = String(raw.status);
             if (raw.confidence) nodeData.details["Confidence"] = String(raw.confidence);
             if (raw.notes) nodeData.details.Notes = String(raw.notes);
+
+            // What a case export can say about an entity beyond its name.
+            if (raw.dob) nodeData.details["Date of Birth"] = String(raw.dob);
+            if (raw.operator) nodeData.details["Operator"] = String(raw.operator);
+            if (raw.usage) nodeData.details["Usage"] = String(raw.usage);
+            if (raw.address) nodeData.details["Address"] = String(raw.address);
+            if (raw.from) nodeData.details["From"] = String(raw.from);
+            if (raw.to) nodeData.details["To"] = String(raw.to);
+            if (raw.platform) nodeData.details["Platform"] = String(raw.platform);
+            if (raw.icon && type === 'other') nodeData.details["Icon"] = iconByKey(String(raw.icon)).key;
+            if (raw.main_focus) nodeData.details["Main Focus"] = 'Yes';
+
+            // Sites an address or a number is registered on, written either
+            // as plain names or as entries with their own link.
+            if (Array.isArray(raw.registered_on) && keepsSiteList(type)) {
+                var sites = raw.registered_on
+                    .map(function(entry) {
+                        return typeof entry === 'string'
+                            ? { site: entry, link: '' }
+                            : { site: String(entry.site || ''), link: String(entry.link || '') };
+                    })
+                    .filter(function(entry) { return entry.site; });
+                if (sites.length) nodeData.details["Registered On"] = sites;
+            }
+
+            if (Array.isArray(raw.links)) {
+                var caseLinks = dedupeLinks(raw.links.map(String).filter(Boolean));
+                if (caseLinks.length) nodeData.details["Links"] = caseLinks;
+            }
+
+            // Built before these were known, so it is drawn again with them.
+            nodeData.image = createIconUrl(
+                iconPathFor(type, nodeData.details, ENTITY_CONFIG[type] || ENTITY_CONFIG.note),
+                (ENTITY_CONFIG[type] || ENTITY_CONFIG.note).color,
+                badgeCountFor(nodeData.details));
+            nodeData.size = nodeSizeFor(nodeData.details);
 
             var statusColor = STATUS_TAG_COLORS[String(raw.status || '').toLowerCase()];
             nodeData.tags = statusColor

@@ -307,6 +307,129 @@ async function main() {
             await page.close();
         }
 
+        console.log('the examples shipped with the app');
+        {
+            const page = await freshPage(browser, null);
+            const fixture = fs.readFileSync(path.join(ROOT, 'examples', 'person-case.json'), 'utf8');
+            const loaded = await page.evaluate(async (text) => {
+                importCaseExport(JSON.parse(text));
+                await new Promise(r => setTimeout(r, 5000));
+                const phone = nodes.get().find(n => n.details.TypeKey === 'phone' && n.details.Operator);
+                const mail = nodes.get().find(n => n.details.TypeKey === 'email' && sitesOf(n.details).length === 3);
+                const school = nodes.get().find(n => n.details.TypeKey === 'school');
+                const focus = mainFocusNode();
+                const badge = x => {
+                    const found = x && decodeURIComponent(x.image).match(/>(\d+\+?)<\/text>/);
+                    return found ? found[1] : null;
+                };
+                return {
+                    nodes: nodes.length,
+                    edges: edges.length,
+                    focus: focus && focus.label,
+                    operator: phone && phone.details.Operator,
+                    phoneBadge: badge(phone),
+                    mailBadge: badge(mail),
+                    schoolYears: school && (school.details.From + '-' + school.details.To),
+                    others: nodes.get().filter(n => n.details.TypeKey === 'other').length,
+                    icons: nodes.get().filter(n => n.details.Icon).length,
+                    grouped: usernameClusterIds.length
+                };
+            }, fixture);
+            check('the person example loads whole', [loaded.nodes, loaded.edges], [28, 29]);
+            check('it names who the case is about', loaded.focus, 'Camille Berthier');
+            check('its number carries an operator', loaded.operator, 'Orange');
+            check('and wears the apps it signed up for', loaded.phoneBadge, '3');
+            check('its address wears its sites', loaded.mailBadge, '3');
+            check('its school carries both years', loaded.schoolYears, '2006-2009');
+            check('it covers the Other kind', loaded.others, 3);
+            check('each with its own icon', loaded.icons, 3);
+            check('and its handles group', loaded.grouped, 1);
+            check('no errors', page.errors, []);
+            await page.close();
+
+            const company = await freshPage(browser, null);
+            const corporate = fs.readFileSync(path.join(ROOT, 'examples', 'company-case.json'), 'utf8');
+            const built = await company.evaluate(async (text) => {
+                importCaseExport(JSON.parse(text));
+                await new Promise(r => setTimeout(r, 5000));
+                return { nodes: nodes.length, edges: edges.length };
+            }, corporate);
+            check('the company example loads too', built.nodes > 30, true);
+            check('with its links', built.edges > 20, true);
+            check('no errors', company.errors, []);
+            await company.close();
+        }
+
+        console.log('who the case is about');
+        {
+            const page = await freshPage(browser, null);
+            const first = await page.evaluate(async () => {
+                openNodeModalAtPos();
+                document.getElementById('nodeType').value = 'person';
+                syncTypeFields();
+                const offered = readField('nodeMainFocus');
+                const relationRow = document.getElementById('relation-row').style.display;
+                document.getElementById('nodeValue').value = 'Camille Berthier';
+                document.getElementById('nodeDob').value = '14/03/1991';
+                saveNewNode();
+                await new Promise(r => setTimeout(r, 1000));
+                const node = mainFocusNode();
+                return { offered, relationRow, focus: node && node.label, size: node && node.size };
+            });
+            check('the first identity is offered as the main focus', first.offered, 'Yes');
+            check('with nothing to relate it to yet', first.relationRow, 'none');
+            check('it carries the case', first.focus, 'Camille Berthier');
+            check('and is drawn larger', first.size > 24, true);
+
+            const second = await page.evaluate(async () => {
+                openNodeModalAtPos();
+                document.getElementById('nodeType').value = 'person';
+                syncTypeFields();
+                const defaulted = readField('nodeMainFocus');
+                const shown = document.getElementById('relation-row').style.display;
+                const named = /Camille Berthier/.test(document.getElementById('relationLabel').textContent);
+                const inherited = document.getElementById('nodeDob').value;
+                document.getElementById('nodeValue').value = 'Jean Berthier';
+                document.getElementById('nodeRelation').value = 'Father';
+                saveNewNode();
+                await new Promise(r => setTimeout(r, 1200));
+                const edge = edges.get()[0];
+                return { defaulted, shown, named, inherited, edgeLabel: edge && edge.label,
+                         edges: edges.length, from: edge && nodes.get(edge.from).label, to: edge && nodes.get(edge.to).label };
+            });
+            check('the next one is not the focus by default', second.defaulted, '');
+            check('it is offered a relation to the focus', second.shown, 'block');
+            check('named after the focus', second.named, true);
+            check('and starts from empty fields', second.inherited, '');
+            check('the relation becomes a link', second.edgeLabel, 'FATHER');
+            check('pointing from the relative to the focus', [second.from, second.to], ['Jean Berthier', 'Camille Berthier']);
+
+            const moved = await page.evaluate(async () => {
+                const jean = nodes.get().find(n => n.label === 'Jean Berthier');
+                editNode(jean.id);
+                await new Promise(r => setTimeout(r, 300));
+                writeField('nodeMainFocus', 'Yes');
+                syncRelationRow();
+                const hidden = document.getElementById('relation-row').style.display;
+                saveNewNode();
+                await new Promise(r => setTimeout(r, 1000));
+                return { hidden, holders: nodes.get().filter(n => isMainFocus(n.details)).map(n => n.label),
+                         sizes: nodes.get().map(n => n.size).sort() };
+            });
+            check('the focus itself is offered no relation to itself', moved.hidden, 'none');
+            check('only one identity carries the case', moved.holders, ['Jean Berthier']);
+            check('and the one handing it over shrinks back', moved.sizes, [24, 36]);
+
+            await page.reload();
+            await page.waitForTimeout(4000);
+            check('a refresh keeps who the case is about', await page.evaluate(() => {
+                const node = mainFocusNode();
+                return node && node.label + ':' + node.size;
+            }), 'Jean Berthier:36');
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
         console.log('counts worn on the icon');
         {
             // Grouping only kicks in past a graph size, so this starts from
@@ -444,6 +567,42 @@ async function main() {
             check('no errors', page.errors.concat(grouped.errors), []);
             await page.close();
             await grouped.close();
+        }
+
+        console.log('a photo stands in for the icon');
+        {
+            const page = await freshPage(browser, SUBJECT);
+            const worn = await page.evaluate(async () => {
+                const portrait = () => {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = canvas.height = 200;
+                    const ctx = canvas.getContext('2d');
+                    ctx.fillStyle = '#C08552'; ctx.fillRect(0, 0, 200, 200);
+                    return canvas.toDataURL('image/jpeg', 0.8);
+                };
+                nodes.update({ id: 'a1', photos: [{ id: 'p1', dataUrl: portrait() }] });
+                refreshNodeIcons();
+                await new Promise(r => setTimeout(r, 600));
+                return { shape: nodes.get('a1').shape, isPhoto: nodes.get('a1').image.startsWith('data:image/jpeg'),
+                         untouched: nodes.get('a2').shape };
+            });
+            check('an entity with a photo wears it', worn.shape, 'circularImage');
+            check('the photo itself, not the glyph', worn.isPhoto, true);
+            check('one without keeps its icon', worn.untouched, 'image');
+
+            await page.reload();
+            await page.waitForTimeout(4000);
+            check('a refresh keeps the face', await page.evaluate(() => nodes.get('a1').shape), 'circularImage');
+
+            const back = await page.evaluate(async () => {
+                removePhotoFromNode('a1', 'p1');
+                await new Promise(r => setTimeout(r, 600));
+                return { shape: nodes.get('a1').shape, isGlyph: nodes.get('a1').image.indexOf('svg') !== -1 };
+            });
+            check('removing it brings the icon back', back.shape, 'image');
+            check('drawn from its kind again', back.isGlyph, true);
+            check('no errors', page.errors, []);
+            await page.close();
         }
 
         console.log('an entity of no particular kind');
