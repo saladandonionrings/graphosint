@@ -148,6 +148,30 @@ ring spacing derived from how many nodes sit on each ring, so a large
 case stays readable. The arrange button re-runs that layout on the
 whole graph at any time.
 
+## What is established and what is a lead
+
+Every entity carries a status, chosen when it is created: `CONFIRMED`
+or `UNCONFIRMED`. A lead is drawn with a dashed amber ring on the
+graph and in the SVG export, so an unverified entity is never mistaken
+for an established one. Right-clicking an entity switches it either
+way without reopening the form. A case export that calls a node
+`candidate`, `suspected` or `unverified` is read as a lead.
+
+Several links between the same two entities are bowed to either side
+so each keeps a path of its own, on the graph and in the exports,
+rather than being drawn one on top of the other and read as a single
+line. Links between different pairs still cross where the case says
+they do.
+
+## Image exports
+
+`Export PNG` and `Export SVG` are both drawn from the entity positions
+rather than copied off the screen, and both carry their images inside
+the file: an entity whose favicon was fetched from a site is drawn with
+the icon for its kind instead. A case that fetched favicons can
+therefore still be exported, where copying the screen was refused
+outright by the browser.
+
 ## Importing a case
 
 `Import JSON` takes a GraphOSINT export, or a foreign case export whose

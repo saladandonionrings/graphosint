@@ -16,6 +16,7 @@ const os = require('os');
 
 const ROOT = path.join(__dirname, '..');
 const PORT = Number(process.env.PORT || 8700);
+const ICON_PORT = PORT + 1;
 
 let passed = 0;
 let failed = 0;
@@ -37,6 +38,22 @@ function serve(directory) {
         });
     });
     return new Promise(resolve => server.listen(PORT, '127.0.0.1', () => resolve(server)));
+}
+
+/**
+ * A second origin, standing in for the favicon host the app fetches from.
+ * Drawing its image taints the graph canvas for good, which is what used
+ * to block the PNG export.
+ */
+function serveIcons() {
+    const pixels = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAIklEQVR42mP8z8BQz0AEYBxVSF+' +
+        'FjAxkAhY0W0cV0lchAFXuAf+tp95hAAAAAElFTkSuQmCC', 'base64');
+    const server = http.createServer((request, response) => {
+        response.writeHead(200, { 'Content-Type': 'image/png' });
+        response.end(pixels);
+    });
+    return new Promise(resolve => server.listen(ICON_PORT, '127.0.0.1', () => resolve(server)));
 }
 
 function stage() {
@@ -115,6 +132,7 @@ const WITH_GROUP = SUBJECT + `
 async function main() {
     const directory = stage();
     const server = await serve(directory);
+    const iconHost = await serveIcons();
     // CHROMIUM points the run at a browser that is already on the machine,
     // for a sandbox where playwright cannot download one.
     const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
@@ -693,27 +711,8 @@ async function main() {
                 const radius = nodes.get('a1').size;
                 const isRed = pixel => pixel[0] > 200 && pixel[1] < 80;
 
-                // The PNG export copies the live canvas.
-                const png = await new Promise(resolve => { withExportableCanvas(c => resolve(c.toDataURL('image/png'))); });
-                const fromPng = await new Promise(resolve => {
-                    const img = new Image();
-                    img.onload = () => {
-                        const canvas = document.createElement('canvas');
-                        canvas.width = img.width; canvas.height = img.height;
-                        const ctx = canvas.getContext('2d');
-                        ctx.drawImage(img, 0, 0);
-                        const live = document.querySelector('#mynetwork canvas');
-                        const ratio = img.width / live.clientWidth;
-                        const at = network.canvasToDOM(network.getPositions(['a1']).a1);
-                        const r = radius * ratio;
-                        const read = (dx, dy) => Array.from(ctx.getImageData(
-                            Math.round(at.x * ratio + dx), Math.round(at.y * ratio + dy), 1, 1).data).slice(0, 3);
-                        resolve({ centre: read(0, 0), corner: read(r * 0.82, r * 0.82) });
-                    };
-                    img.src = png;
-                });
-
-                // The SVG export is built by hand from the node positions.
+                // Both exports are built from the entity positions, so
+                // both are probed through the frame the builder chose.
                 let svgText = '';
                 const realBlob = window.Blob;
                 window.Blob = function(parts, opts) {
@@ -723,31 +722,44 @@ async function main() {
                 exportSVG();
                 window.Blob = realBlob;
 
+                let pngUrl = null;
+                const realClick = HTMLAnchorElement.prototype.click;
+                HTMLAnchorElement.prototype.click = function() { pngUrl = this.href; };
+                exportPNG();
+                await new Promise(r => setTimeout(r, 2000));
+                HTMLAnchorElement.prototype.click = realClick;
+
                 const box = svgText.match(/viewBox="([-\d.]+) ([-\d.]+) ([\d.]+) ([\d.]+)"/).slice(1).map(Number);
                 const at = network.getPositions(['a1']).a1;
-                const fromSvg = await new Promise(resolve => {
+                const probe = (url, scale) => new Promise(resolve => {
                     const img = new Image();
                     img.onload = () => {
                         const canvas = document.createElement('canvas');
                         canvas.width = img.width; canvas.height = img.height;
                         const ctx = canvas.getContext('2d');
                         ctx.drawImage(img, 0, 0);
+                        const cx = (at.x - box[0]) * scale, cy = (at.y - box[1]) * scale;
                         const read = (dx, dy) => Array.from(ctx.getImageData(
-                            Math.round(at.x - box[0] + dx), Math.round(at.y - box[1] + dy), 1, 1).data).slice(0, 3);
-                        resolve({ centre: read(0, 0), corner: read(radius * 0.82, radius * 0.82) });
+                            Math.round(cx + dx), Math.round(cy + dy), 1, 1).data).slice(0, 3);
+                        resolve({ centre: read(0, 0), corner: read(radius * 0.82 * scale, radius * 0.82 * scale) });
                     };
                     img.onerror = () => resolve(null);
-                    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText);
+                    img.src = url;
                 });
 
+                const fromPng = pngUrl ? await probe(pngUrl, 2) : null;
+                const fromSvg = await probe('data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svgText), 1);
+
                 return {
-                    pngHasPhoto: isRed(fromPng.centre),
-                    pngCornerRed: isRed(fromPng.corner),
+                    pngRendered: !!fromPng,
+                    pngHasPhoto: !!fromPng && isRed(fromPng.centre),
+                    pngCornerRed: !!fromPng && isRed(fromPng.corner),
                     svgRendered: !!fromSvg,
-                    svgHasPhoto: fromSvg && isRed(fromSvg.centre),
-                    svgCornerRed: fromSvg && isRed(fromSvg.corner)
+                    svgHasPhoto: !!fromSvg && isRed(fromSvg.centre),
+                    svgCornerRed: !!fromSvg && isRed(fromSvg.corner)
                 };
             });
+            check('the PNG export renders', round.pngRendered, true);
             check('the PNG export holds the photo', round.pngHasPhoto, true);
             check('and cuts it to a circle', round.pngCornerRed, false);
             check('the SVG export renders', round.svgRendered, true);
@@ -801,6 +813,222 @@ async function main() {
             check('the label sits on a plate', !!crossed.plate, true);
             check('the label is drawn', crossed.ink > 100, true);
             check('and no line shows through it', crossed.line, 0);
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
+        console.log('several links between the same two entities');
+        {
+            const page = await freshPage(browser, null);
+            const parallel = await page.evaluate(async () => {
+                const put = (id, type, label, x, y) => {
+                    const data = buildNodeData(type, label, '', null);
+                    data.id = id; data.tags = []; data.photos = [];
+                    data.x = x; data.y = y; data.physics = false;
+                    nodes.add(data);
+                };
+                put('a', 'person', 'Camille', -220, 0);
+                put('b', 'company', 'ACME', 220, 0);
+                edges.add([
+                    { id: 'e1', from: 'a', to: 'b', label: 'WORKS AT', font: edgeFontTheme() },
+                    { id: 'e2', from: 'a', to: 'b', label: 'OWNS', font: edgeFontTheme() },
+                    // Written the other way round, still the same pair.
+                    { id: 'e3', from: 'b', to: 'a', label: 'PAYS', font: edgeFontTheme() }
+                ]);
+                await new Promise(r => setTimeout(r, 3000));
+                network.moveTo({ position: { x: 0, y: 0 }, scale: 1 });
+                await new Promise(r => setTimeout(r, 800));
+
+                const paths = edges.get().map(e => JSON.stringify(e.smooth));
+                const distinct = new Set(paths).size;
+
+                // Count the separate lines crossing a cut clear of the labels.
+                const canvas = document.querySelector('#mynetwork canvas');
+                const ctx = canvas.getContext('2d');
+                const ratio = canvas.width / canvas.clientWidth;
+                const cut = network.canvasToDOM({ x: 120, y: 0 });
+                const strip = ctx.getImageData(
+                    Math.round(cut.x * ratio), Math.round((cut.y - 160) * ratio),
+                    1, Math.round(320 * ratio)).data;
+                let lines = 0, inLine = false;
+                for (let i = 0; i < strip.length; i += 4) {
+                    const r = strip[i], g = strip[i + 1], b = strip[i + 2];
+                    const onLine = r > 50 && r < 130 && Math.abs(r - g) < 20 && b >= r;
+                    if (onLine && !inLine) lines++;
+                    inLine = onLine;
+                }
+
+                // The export has to bow them the same way or they come back
+                // out as one line.
+                let svgText = '';
+                const realBlob = window.Blob;
+                window.Blob = function(bits, opts) {
+                    if (opts && opts.type === 'image/svg+xml') svgText = bits.join('');
+                    return new realBlob(bits, opts);
+                };
+                exportSVG();
+                window.Blob = realBlob;
+
+                edges.remove(['e2', 'e3']);
+                await new Promise(r => setTimeout(r, 1200));
+
+                return {
+                    distinct, lines,
+                    curvesInExport: (svgText.match(/<path d="M /g) || []).length,
+                    survivor: edges.get('e1').smooth
+                };
+            });
+            check('each link is given its own path', parallel.distinct, 3);
+            check('three separate lines are drawn', parallel.lines, 3);
+            check('the export bows them too', parallel.curvesInExport, 3);
+            check('and the last one left is a plain line', parallel.survivor, { type: 'continuous' });
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
+        console.log('an image export of a case that fetched favicons');
+        {
+            const page = await freshPage(browser, null);
+            const exported = await page.evaluate(async (iconPort) => {
+                const toasts = [];
+                const realToast = window.showToast;
+                window.showToast = (message, kind) => { toasts.push(kind + ': ' + message); return realToast(message, kind); };
+
+                let grabbed = null;
+                const realClick = HTMLAnchorElement.prototype.click;
+                HTMLAnchorElement.prototype.click = function() { grabbed = { name: this.download, href: this.href }; };
+
+                const handle = buildNodeData('id', 'kamiberth', 'x.com', null);
+                handle.id = 'u1'; handle.tags = []; handle.photos = [];
+                handle.shape = 'image';
+                handle.image = 'http://127.0.0.1:' + iconPort + '/favicon.png';
+                nodes.add(handle);
+                const mail = buildNodeData('email', 'camille@example.com', '', null);
+                mail.id = 'e1'; mail.tags = []; mail.photos = [];
+                nodes.add(mail);
+                edges.add({ id: 'x1', from: 'u1', to: 'e1' });
+                await new Promise(r => setTimeout(r, 3000));
+
+                // The live canvas is tainted by now: reading it back throws.
+                let liveCanvasReadable = true;
+                try { document.querySelector('#mynetwork canvas').toDataURL('image/png'); }
+                catch (err) { liveCanvasReadable = false; }
+
+                exportPNG();
+                await new Promise(r => setTimeout(r, 2500));
+                HTMLAnchorElement.prototype.click = realClick;
+                window.showToast = realToast;
+
+                let drawn = null;
+                if (grabbed && grabbed.href.indexOf('data:image/png') === 0) {
+                    drawn = await new Promise(resolve => {
+                        const img = new Image();
+                        img.onload = () => {
+                            const canvas = document.createElement('canvas');
+                            canvas.width = img.width; canvas.height = img.height;
+                            const ctx = canvas.getContext('2d');
+                            ctx.drawImage(img, 0, 0);
+                            const data = ctx.getImageData(0, 0, img.width, img.height).data;
+                            let lit = 0, pink = 0;
+                            for (let i = 0; i < data.length; i += 4) {
+                                const r = data[i], g = data[i + 1], b = data[i + 2];
+                                if (r > 40 || g > 40 || b > 40) lit++;
+                                // The handle's own glyph colour, drawn in place
+                                // of the favicon that cannot be carried.
+                                if (r > 200 && g > 70 && g < 150 && b > 140) pink++;
+                            }
+                            resolve({ lit, pink });
+                        };
+                        img.onerror = () => resolve(null);
+                        img.src = grabbed.href;
+                    });
+                }
+                return { toasts, liveCanvasReadable, name: grabbed && grabbed.name, drawn };
+            }, ICON_PORT);
+
+            check('the live canvas really is tainted', exported.liveCanvasReadable, false);
+            check('the export still succeeds', exported.toasts, ['success: PNG export complete.']);
+            check('a PNG comes out', exported.name, 'GraphOSINT-export.png');
+            check('with the case drawn in it', exported.drawn && exported.drawn.lit > 2000, true);
+            check('the entity standing in its own colours', exported.drawn && exported.drawn.pink > 300, true);
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
+        console.log('an entity that is only a lead');
+        {
+            const page = await freshPage(browser, null);
+            const made = await page.evaluate(async () => {
+                openNodeModalAtPos();
+                document.getElementById('nodeType').value = 'email';
+                syncTypeFields();
+                document.getElementById('nodeValue').value = 'maybe@example.com';
+                writeField('nodeStatus', 'UNCONFIRMED');
+                saveNewNode();
+                await new Promise(r => setTimeout(r, 1500));
+
+                // And a second one, to prove the choice does not carry over.
+                openNodeModalAtPos();
+                const nextOpensOn = readField('nodeStatus');
+                document.getElementById('nodeType').value = 'email';
+                syncTypeFields();
+                document.getElementById('nodeValue').value = 'sure@example.com';
+                saveNewNode();
+                await new Promise(r => setTimeout(r, 1500));
+
+                const lead = nodes.get().find(n => n.label === 'maybe@example.com');
+                const sure = nodes.get().find(n => n.label === 'sure@example.com');
+                openSidebarFor(lead.id);
+                return {
+                    nextOpensOn,
+                    status: lead.details.Status,
+                    sureStatus: sure.details.Status,
+                    unconfirmed: isUnconfirmed(lead.details),
+                    panelSaysSo: /UNCONFIRMED/.test(document.getElementById('sidebar-content').textContent),
+                    leadId: lead.id, sureId: sure.id
+                };
+            });
+            check('the entity is saved as a lead', made.status, 'UNCONFIRMED');
+            check('the panel says so', made.panelSaysSo, true);
+            check('the next entity starts confirmed', made.nextOpensOn, 'CONFIRMED');
+            check('and is saved that way', made.sureStatus, 'CONFIRMED');
+
+            // The dashed ring is drawn, and only around the lead.
+            const rings = await page.evaluate(async (ids) => {
+                const amberAround = async (id) => {
+                    network.moveTo({ position: network.getPositions([id])[id], scale: 1 });
+                    await new Promise(r => setTimeout(r, 500));
+                    const canvas = document.querySelector('#mynetwork canvas');
+                    const ctx = canvas.getContext('2d');
+                    const ratio = canvas.width / canvas.clientWidth;
+                    const at = network.canvasToDOM(network.getPositions([id])[id]);
+                    const radius = (nodes.get(id).size + 5) * ratio;
+                    const box = ctx.getImageData(
+                        Math.round(at.x * ratio - radius - 6), Math.round(at.y * ratio - radius - 6),
+                        Math.round(radius * 2 + 12), Math.round(radius * 2 + 12)).data;
+                    let amber = 0;
+                    for (let i = 0; i < box.length; i += 4) {
+                        if (box[i] > 200 && box[i + 1] > 120 && box[i + 1] < 190 && box[i + 2] < 70) amber++;
+                    }
+                    return amber;
+                };
+                return { lead: await amberAround(ids.leadId), sure: await amberAround(ids.sureId) };
+            }, { leadId: made.leadId, sureId: made.sureId });
+            check('a lead wears a dashed ring', rings.lead > 150, true);
+            check('a confirmed entity does not', rings.sure < 40, true);
+
+            const changed = await page.evaluate(async (id) => {
+                setNodeStatus(id, 'CONFIRMED');
+                await new Promise(r => setTimeout(r, 400));
+                return nodes.get(id).details.Status;
+            }, made.leadId);
+            check('it can be confirmed later', changed, 'CONFIRMED');
+
+            // A case export calls it something else; it means the same.
+            check('a candidate from a case export is a lead',
+                await page.evaluate(() => normaliseStatus('candidate')), 'UNCONFIRMED');
+            check('and a verified one is not',
+                await page.evaluate(() => normaliseStatus('verified')), 'CONFIRMED');
             check('no errors', page.errors, []);
             await page.close();
         }
@@ -872,6 +1100,7 @@ async function main() {
     } finally {
         await browser.close();
         server.close();
+        iconHost.close();
         fs.rmSync(directory, { recursive: true, force: true });
     }
 
