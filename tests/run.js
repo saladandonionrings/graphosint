@@ -1,0 +1,298 @@
+/**
+ * The flows that keep breaking, checked against the real index.html.
+ *
+ *   cd tests && npm install && npm test
+ *
+ * It serves a copy of the app, drives it in a headless browser the way a
+ * person does, and fails loudly. vis-network is served from node_modules
+ * when it is there, so the run needs no network.
+ */
+
+const { chromium } = require('playwright');
+const http = require('http');
+const fs = require('fs');
+const path = require('path');
+const os = require('os');
+
+const ROOT = path.join(__dirname, '..');
+const PORT = Number(process.env.PORT || 8700);
+
+let passed = 0;
+let failed = 0;
+
+function check(name, got, want) {
+    const ok = JSON.stringify(got) === JSON.stringify(want);
+    if (ok) { passed++; console.log('  ok   ' + name); }
+    else { failed++; console.log('  FAIL ' + name + '\n         got  ' + JSON.stringify(got) + '\n         want ' + JSON.stringify(want)); }
+}
+
+function serve(directory) {
+    const types = { '.html': 'text/html', '.js': 'text/javascript', '.json': 'application/json' };
+    const server = http.createServer((request, response) => {
+        const file = path.join(directory, decodeURIComponent(request.url.split('?')[0]));
+        fs.readFile(file, (err, body) => {
+            if (err) { response.writeHead(404); response.end(); return; }
+            response.writeHead(200, { 'Content-Type': types[path.extname(file)] || 'application/octet-stream' });
+            response.end(body);
+        });
+    });
+    return new Promise(resolve => server.listen(PORT, '127.0.0.1', () => resolve(server)));
+}
+
+function stage() {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'graphosint-tests-'));
+    let page = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+
+    const bundled = path.join(__dirname, 'node_modules', 'vis-network', 'standalone', 'umd', 'vis-network.min.js');
+    if (fs.existsSync(bundled)) {
+        fs.copyFileSync(bundled, path.join(directory, 'vis-network.min.js'));
+        page = page.replace(/<script src="https:\/\/unpkg\.com\/vis-network[^>]*><\/script>/,
+                            '<script src="vis-network.min.js"></script>');
+    }
+    fs.writeFileSync(path.join(directory, 'index.html'), page);
+    return directory;
+}
+
+/** Where an entity is on screen, in page coordinates. */
+async function spotOf(page, id) {
+    return page.evaluate((id) => {
+        const box = document.getElementById('mynetwork').getBoundingClientRect();
+        const point = network.canvasToDOM(network.getPositions([id])[id]);
+        return { x: Math.round(box.left + point.x), y: Math.round(box.top + point.y) };
+    }, id);
+}
+
+async function clickEntity(page, id) {
+    const spot = await spotOf(page, id);
+    const view = page.viewportSize();
+    if (spot.x < 0 || spot.y < 0 || spot.x > view.width || spot.y > view.height) {
+        throw new Error('"' + id + '" is off screen at ' + JSON.stringify(spot) + ': the test cannot click it');
+    }
+    await page.mouse.click(spot.x, spot.y);
+    await page.waitForTimeout(250);
+}
+
+async function freshPage(browser, build) {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    page.errors = [];
+    page.on('pageerror', e => page.errors.push('pageerror: ' + e.message));
+    page.on('console', m => {
+        // icon.horse favicons are fetched per platform and may be blocked.
+        if (m.type() === 'error' && !/icon\.horse|ERR_|favicon/.test(m.text())) page.errors.push(m.text());
+    });
+    await page.goto(`http://127.0.0.1:${PORT}/index.html`);
+    await page.evaluate(async () => { localStorage.clear(); await clearSession(); });
+    await page.reload();
+    await page.waitForTimeout(500);
+    if (build) {
+        await page.evaluate(async (build) => {
+            const make = (id, type, value, platform) => {
+                const data = buildNodeData(type, value, platform || '', null);
+                data.id = id; data.tags = []; data.photos = [];
+                nodes.add(data);
+            };
+            eval(build);
+            await new Promise(r => setTimeout(r, 4000));
+            // Everything on screen, so a test can click what it means to.
+            network.fit();
+            await new Promise(r => setTimeout(r, 600));
+        }, build);
+    }
+    return page;
+}
+
+const SUBJECT = `
+    make('a1', 'person', 'Camille Berthier');
+    make('a2', 'email', 'camille@example.com');
+`;
+const WITH_GROUP = SUBJECT + `
+    make('u1', 'id', 'kamiberth', 'x.com');
+    make('u2', 'id', 'kamiberth', 'github.com');
+    make('u3', 'id', 'kamiberth', 'reddit.com');
+    for (let i = 0; i < 13; i++) make('s' + i, 'server', 'host-' + i + '.example.com');
+`;
+
+async function main() {
+    const directory = stage();
+    const server = await serve(directory);
+    // CHROMIUM points the run at a browser that is already on the machine,
+    // for a sandbox where playwright cannot download one.
+    const browser = await chromium.launch(process.env.CHROMIUM ? { executablePath: process.env.CHROMIUM } : {});
+
+    try {
+        console.log('linking two entities');
+        {
+            const page = await freshPage(browser, SUBJECT);
+            await page.click('#btn-link');
+            check('link mode engages', await page.evaluate(() => linkMode), true);
+            await clickEntity(page, 'a1');
+            check('the first click picks a source', await page.evaluate(() => linkFrom), 'a1');
+            await clickEntity(page, 'a2');
+            check('the second click makes the link', await page.evaluate(() => edges.get().map(e => e.from + '->' + e.to)), ['a1->a2']);
+            check('and the mode ends', await page.evaluate(() => linkMode), false);
+
+            await page.click('#btn-link');
+            await clickEntity(page, 'a1');
+            await clickEntity(page, 'a2');
+            check('the same pair is not linked twice', await page.evaluate(() => edges.length), 1);
+
+            await page.click('#btn-link');
+            await page.keyboard.press('Escape');
+            check('escape leaves the mode', await page.evaluate(() => linkMode), false);
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
+        console.log('linking a collapsed group');
+        {
+            const page = await freshPage(browser, WITH_GROUP);
+            check('the handles are grouped', await page.evaluate(() => usernameClusterIds.length), 1);
+            await page.click('#btn-link');
+            await clickEntity(page, 'usernames:kamiberth');
+            await clickEntity(page, 'a1');
+            await page.waitForTimeout(600);
+            check('every account behind the group is linked', await page.evaluate(() => edges.get().map(e => e.to).sort()), ['a1', 'a1', 'a1']);
+            check('the group stays collapsed', await page.evaluate(() => network.isCluster('usernames:kamiberth')), true);
+
+            const expanded = await page.evaluate(async () => {
+                toggleUsernameGrouping();
+                await new Promise(r => setTimeout(r, 1200));
+                return { edges: edges.length, visible: Object.keys(network.getPositions()).length, nodes: nodes.length };
+            });
+            check('expanding keeps the links', expanded.edges, 3);
+            check('expanding shows every entity', expanded.visible, expanded.nodes);
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
+        console.log('dragging and hovering');
+        {
+            const page = await freshPage(browser, SUBJECT);
+            await page.evaluate(() => edges.add({ id: 'e1', from: 'a1', to: 'a2', label: 'USES' }));
+            await page.waitForTimeout(3600);
+
+            const before = await page.evaluate(() => network.getPositions());
+            const spot = await spotOf(page, 'a1');
+            await page.mouse.move(spot.x, spot.y);
+            await page.waitForTimeout(700);
+            const hovered = await page.evaluate((before) => {
+                const now = network.getPositions();
+                return Math.max(...Object.keys(before).map(id => Math.hypot(now[id].x - before[id].x, now[id].y - before[id].y)));
+            }, before);
+            check('hovering moves nothing', Math.round(hovered), 0);
+
+            await page.mouse.down();
+            await page.mouse.move(spot.x + 260, spot.y + 160, { steps: 20 });
+            await page.mouse.up();
+            await page.waitForTimeout(3600);
+            const dragged = await page.evaluate((before) => {
+                const now = network.getPositions();
+                const moved = (id) => Math.hypot(now[id].x - before[id].x, now[id].y - before[id].y);
+                return { subject: Math.round(moved('a1')), neighbour: Math.round(moved('a2')) };
+            }, before);
+            check('dragging moves what is dragged', dragged.subject > 100, true);
+            check('and its neighbour follows', dragged.neighbour > 5, true);
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
+        console.log('what survives a reload');
+        {
+            const page = await freshPage(browser, SUBJECT);
+            await page.evaluate(async () => {
+                edges.add({ id: 'e1', from: 'a1', to: 'a2', label: 'USES' });
+                // a photo the size the app stores, several times over the
+                // five megabytes local storage used to allow
+                const canvas = document.createElement('canvas');
+                canvas.width = canvas.height = 900;
+                const ctx = canvas.getContext('2d');
+                const pixels = ctx.createImageData(900, 900);
+                for (let i = 0; i < pixels.data.length; i += 4) {
+                    pixels.data[i] = Math.random() * 255; pixels.data[i + 1] = Math.random() * 255;
+                    pixels.data[i + 2] = Math.random() * 255; pixels.data[i + 3] = 255;
+                }
+                ctx.putImageData(pixels, 0, 0);
+                const photo = canvas.toDataURL('image/jpeg', 0.9);
+                const node = nodes.get('a1');
+                node.photos = Array.from({ length: 8 }, (_, i) => ({ id: 'p' + i, dataUrl: photo }));
+                nodes.update(node);
+                await new Promise(r => setTimeout(r, 4000));
+            });
+            const before = await page.evaluate(() => ({ nodes: nodes.length, edges: edges.length, positions: network.getPositions() }));
+
+            await page.reload();
+            await page.waitForTimeout(4000);
+            const after = await page.evaluate((before) => {
+                const now = network.getPositions();
+                const drift = Math.max(...Object.keys(before.positions).map(id =>
+                    now[id] ? Math.hypot(now[id].x - before.positions[id].x, now[id].y - before.positions[id].y) : 9999));
+                return { nodes: nodes.length, edges: edges.length, photos: (nodes.get('a1') || {}).photos.length, drift: Math.round(drift) };
+            }, before);
+            check('entities come back', after.nodes, before.nodes);
+            check('links come back', after.edges, before.edges);
+            check('photos come back', after.photos, 8);
+            check('and so do the positions', after.drift < 5, true);
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
+        console.log('nothing sits on top of anything else');
+        {
+            const page = await freshPage(browser, null);
+            const closest = await page.evaluate(async () => {
+                for (let i = 0; i < 14; i++) {
+                    const data = buildNodeData('note', 'note-' + i, '', null);
+                    data.id = 'n' + i; data.x = 0; data.y = 0; data.physics = false; data.tags = []; data.photos = [];
+                    nodes.add(data);
+                }
+                await new Promise(r => setTimeout(r, 4000));
+                const at = network.getPositions();
+                const ids = Object.keys(at);
+                let nearest = Infinity;
+                for (let i = 0; i < ids.length; i++)
+                    for (let j = i + 1; j < ids.length; j++)
+                        nearest = Math.min(nearest, Math.hypot(at[ids[i]].x - at[ids[j]].x, at[ids[i]].y - at[ids[j]].y));
+                return Math.round(nearest);
+            });
+            check('entities created on one point are pushed apart', closest >= 150, true);
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+
+        console.log('creating never deletes');
+        {
+            const page = await freshPage(browser, null);
+            const result = await page.evaluate(async () => {
+                const create = async (value, site) => {
+                    openNodeModalAtPos();
+                    document.getElementById('nodeType').value = 'id';
+                    syncTypeFields();
+                    document.getElementById('nodeValue').value = value;
+                    document.getElementById('nodeSite').value = site;
+                    addSiteFromInputs();
+                    saveNewNode();
+                    await new Promise(r => setTimeout(r, 400));
+                };
+                await create('kamiberth', 'x.com');
+                await create('kamiberth', 'x.com');
+                const toast = document.querySelector('.toast.error');
+                const action = toast && toast.querySelector('.toast-action-btn');
+                if (action) { action.click(); await new Promise(r => setTimeout(r, 400)); }
+                return { entities: nodes.length, action: action && action.textContent };
+            });
+            check('a duplicate value keeps both entities', result.entities, 2);
+            check('and offers to show, not to merge', result.action, 'Show');
+            check('no errors', page.errors, []);
+            await page.close();
+        }
+    } finally {
+        await browser.close();
+        server.close();
+        fs.rmSync(directory, { recursive: true, force: true });
+    }
+
+    console.log('\npassed ' + passed + ', failed ' + failed);
+    process.exit(failed ? 1 : 0);
+}
+
+main().catch(err => { console.error(err); process.exit(1); });
